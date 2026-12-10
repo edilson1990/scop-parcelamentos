@@ -20,6 +20,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (typeof CAGEPA_LOGO_B64 !== "undefined" && CAGEPA_LOGO_B64) {
     document.getElementById("headerLogo").src = CAGEPA_LOGO_B64;
     document.getElementById("pdfLogo").src = CAGEPA_LOGO_B64;
+    const fav = document.getElementById("appFavicon");
+    if (fav) fav.href = CAGEPA_LOGO_B64;
   }
 
   popularDatalistPrefeituras();
@@ -293,8 +295,14 @@ async function handleAdminCreateUser(event) {
     body: { email, nome_completo, perfil, senha_temporaria, forcar_troca }
   });
 
-  if (error || (data && data.error)) {
-    const msg = (data && data.error) || error.message;
+  if (error || (data && (data.error || data.ok === false))) {
+    let msg = (data && data.error) || (error && error.message) || "Erro desconhecido";
+    if (error && error.context) {
+      try {
+        const errBody = await error.context.json();
+        if (errBody && errBody.error) msg = errBody.error;
+      } catch (_) {}
+    }
     fb.innerHTML = `<div class="alert alert-danger">Erro ao cadastrar usuário: ${escapeHTML(msg)}</div>`;
     return;
   }
@@ -473,7 +481,8 @@ function recalcularSimulacao() {
   document.getElementById("prevParcelas").textContent = c.num_parcelas;
   document.getElementById("prevValorParcela").textContent = formatBRL(c.valor_parcela);
   document.getElementById("prevJuros").textContent = formatPct(c.taxa_juros) + "% a.m.";
-  document.getElementById("prevSaldoFinal").textContent = formatBRL(c.saldo_final_receber);
+  const elSaldoFinal = document.getElementById("prevSaldoFinal");
+  if (elSaldoFinal) elSaldoFinal.textContent = formatBRL(c.saldo_final_receber);
 }
 
 function atualizarDataHoje() {

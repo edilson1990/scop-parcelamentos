@@ -52,8 +52,10 @@ body {
 }
 
 .brand-logo-box img {
-  height: 40px;
+  height: 44px;
   width: auto;
+  max-width: 190px;
+  object-fit: contain;
   display: block;
 }
 
@@ -312,7 +314,12 @@ body {
   margin-bottom: 16px;
 }
 
-.sim-sheet-header img { height: 48px; }
+.sim-sheet-header img {
+  height: 54px;
+  width: auto;
+  max-width: 220px;
+  object-fit: contain;
+}
 
 .sim-sheet-title {
   text-align: right;
