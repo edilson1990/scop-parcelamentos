@@ -479,7 +479,48 @@
           </div>
         </div>
       </form>
+<!-- Bloco 3.1: Ações Judiciais e Honorários de Sucumbência (Opcional) -->
+        <div class="card">
+          <div class="card-header">
+            <h3>3.1. Ações Judiciais e Honorários de Sucumbência (Cláusulas Condicionais)</h3>
+          </div>
 
+          <div style="margin-bottom:14px;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:var(--cagepa-navy);">
+              <input type="checkbox" id="tTemAcaoJudicial" onchange="toggleCamposJudiciais()" style="width:18px; height:18px;" />
+              Incluir seção "DAS AÇÕES JUDICIAIS" (Acordo vinculado a processo judicial em curso)
+            </label>
+          </div>
+
+          <div id="boxAcaoJudicial" class="form-grid-3" style="display:none; margin-bottom:18px; padding:14px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px;">
+            <div class="form-group">
+              <label for="tNumProcesso">Número do Processo Judicial</label>
+              <input type="text" id="tNumProcesso" placeholder="Ex.: 0800551-03.2019.8.15.2001" />
+            </div>
+            <div class="form-group span-2">
+              <label for="tVaraJudicial">Vara / Juízo de Tramitação</label>
+              <input type="text" id="tVaraJudicial" placeholder="Ex.: 1ª Vara de Fazenda Pública da Capital" />
+            </div>
+          </div>
+
+          <div style="margin-bottom:14px;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; color:var(--cagepa-navy);">
+              <input type="checkbox" id="tTemHonorarios" onchange="toggleCamposJudiciais()" style="width:18px; height:18px;" />
+              Incluir seção "DO PAGAMENTO DOS HONORÁRIOS DE SUCUMBÊNCIA"
+            </label>
+          </div>
+
+          <div id="boxHonorarios" class="form-grid-3" style="display:none; padding:14px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px;">
+            <div class="form-group">
+              <label for="tValorHonorarios">Valor dos Honorários (R$)</label>
+              <input type="number" step="0.01" min="0" id="tValorHonorarios" placeholder="Ex.: 1000.00" />
+            </div>
+            <div class="form-group span-2">
+              <label for="tFormaHonorarios">Forma / Destino do Pagamento</label>
+              <input type="text" id="tFormaHonorarios" value="transferência bancária designada para a assessoria jurídica da CAGEPA" />
+            </div>
+          </div>
+        </div>
       <!-- Bloco 4: Upload Excel da Relação de Matrículas -->
       <div class="card">
         <div class="card-header">
