@@ -29,7 +29,7 @@
       <span id="connectionBadge" class="badge-env">Aguardando Autenticação</span>
       <span id="userProfileBadge" class="badge-env" style="display:none; background:#0D9488; border-color:#5EEAD4;"></span>
       <span id="userEmailLabel"></span>
-      <button id="btnLogout" class="btn btn-sm btn-outline" style="display:none; color:#fff; border-color:#fff;" onclick="logoutUser()">Sair</button>
+      <button id="btnLogout" class="btn btn-sm" style="display:none; background:#ffffff; color:#003366; border:1.5px solid #ffffff; font-weight:700; padding:6px 14px;" onclick="logoutUser()">Sair</button>
     </div>
   </header>
 
@@ -118,70 +118,73 @@
         <div class="card">
           <div class="card-header">
             <h3>Parâmetros da Simulação SCOP</h3>
-            <span style="font-size:0.8rem; color:var(--cagepa-muted);">Descontos e taxas informados manualmente</span>
+            <button type="button" class="btn btn-sm btn-outline" onclick="iniciarNovaSimulacao()">+ Nova Simulação</button>
           </div>
 
-          <div class="form-grid">
-            <div class="form-group span-2">
-              <label for="prefeituraSearch">Prefeitura Municipal (Busca por Nome ou Código)</label>
-              <input list="prefeiturasDatalist" id="prefeituraSearch" placeholder="Digite o nome ou código da prefeitura..." oninput="onPrefeituraInput()" />
-              <datalist id="prefeiturasDatalist"></datalist>
-            </div>
+          <form id="formSimulacao" autocomplete="off" onsubmit="return false;">
+            <div class="form-grid">
+              <div class="form-group span-2">
+                <label for="prefeituraSearch">Prefeitura Municipal (Busca por Nome ou Código)</label>
+                <input list="prefeiturasDatalist" id="prefeituraSearch" placeholder="Digite o nome ou código da prefeitura..." oninput="onPrefeituraInput()" />
+                <datalist id="prefeiturasDatalist"></datalist>
+              </div>
 
-            <div class="form-group">
-              <label for="simCodPref">Código da Prefeitura</label>
-              <input type="text" id="simCodPref" placeholder="Ex.: 2399" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simCodPref">Código da Prefeitura</label>
+                <input type="text" id="simCodPref" placeholder="Ex.: 2399" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simNomePref">Nome Oficial do Município</label>
-              <input type="text" id="simNomePref" placeholder="Ex.: CAMALAÚ" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simNomePref">Nome Oficial do Município</label>
+                <input type="text" id="simNomePref" placeholder="Ex.: CAMALAÚ" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group span-2">
-              <label for="simPeriodo">Período do Débito</label>
-              <input type="text" id="simPeriodo" placeholder="Ex.: 01/2025 a 11/2026" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group span-2">
+                <label for="simPeriodo">Período do Débito</label>
+                <input type="text" id="simPeriodo" placeholder="Ex.: 01/2025 a 11/2026" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simHistorico">Valor Histórico (R$)</label>
-              <input type="number" step="0.01" min="0" id="simHistorico" value="149677.14" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simHistorico">Valor Histórico (R$)</label>
+                <input type="number" step="0.01" min="0" id="simHistorico" placeholder="Ex.: 149677.14" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simAcrescimos">Valor dos Acréscimos (R$)</label>
-              <input type="number" step="0.01" min="0" id="simAcrescimos" value="27761.81" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simAcrescimos">Valor dos Acréscimos (R$)</label>
+                <input type="number" step="0.01" min="0" id="simAcrescimos" placeholder="Ex.: 27761.81" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simDescontoPct">Percentual de Desconto sobre Acréscimos (%) *</label>
-              <input type="number" step="0.01" min="0" max="100" id="simDescontoPct" value="100" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simDescontoPct">Percentual de Desconto sobre Acréscimos (%) *</label>
+                <input type="number" step="0.01" min="0" max="100" id="simDescontoPct" placeholder="Ex.: 100" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simEntrada">Valor da Entrada (R$)</label>
-              <input type="number" step="0.01" min="0" id="simEntrada" value="20000.00" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simEntrada">Valor da Entrada (R$)</label>
+                <input type="number" step="0.01" min="0" id="simEntrada" placeholder="Ex.: 20000.00" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simParcelas">Número de Parcelas</label>
-              <input type="number" step="1" min="1" max="240" id="simParcelas" value="24" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simParcelas">Número de Parcelas</label>
+                <input type="number" step="1" min="1" max="240" id="simParcelas" placeholder="Ex.: 24" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group">
-              <label for="simJurosPct">Taxa de Juros Mensal (% a.m.) *</label>
-              <input type="number" step="0.01" min="0" id="simJurosPct" value="1.09" oninput="recalcularSimulacao()" />
-            </div>
+              <div class="form-group">
+                <label for="simJurosPct">Taxa de Juros Mensal (% a.m.) *</label>
+                <input type="number" step="0.01" min="0" id="simJurosPct" placeholder="Ex.: 1.09" oninput="recalcularSimulacao()" />
+              </div>
 
-            <div class="form-group span-2">
-              <label for="simObs">Observações Internas da Negociação (Opcional)</label>
-              <input type="text" id="simObs" placeholder="Ex.: Proposta enviada ao Secretário de Finanças via e-mail" />
+              <div class="form-group span-2">
+                <label for="simObs">Observações Internas da Negociação (Opcional)</label>
+                <input type="text" id="simObs" placeholder="Ex.: Proposta enviada ao Secretário de Finanças via e-mail" />
+              </div>
             </div>
-          </div>
+          </form>
 
           <div class="actions-row">
             <button type="button" id="btnSalvarSimulacao" class="btn btn-primary" onclick="salvarSimulacao()">Registrar Simulação no Sistema</button>
             <button type="button" class="btn btn-cyan" onclick="imprimirSimulacaoPDF()">Imprimir / Salvar Simulação em PDF</button>
+            <button type="button" class="btn btn-outline" onclick="iniciarNovaSimulacao()">Limpar / Nova Simulação</button>
           </div>
           <div id="simSaveFeedback" style="margin-top:12px;"></div>
         </div>
@@ -202,52 +205,52 @@
             </div>
 
             <div class="sim-mun-bar">
-              <span id="prevPrefNome">CAMALAÚ</span>
-              <span>CÓD: <span id="prevPrefCod">2399</span></span>
+              <span id="prevPrefNome">MUNICÍPIO NÃO INFORMADO</span>
+              <span>CÓD: <span id="prevPrefCod">—</span></span>
             </div>
 
             <div class="sim-period-bar">
               <span>PERÍODO DO DÉBITO</span>
-              <span id="prevPeriodo">01/2025 a 11/2026</span>
+              <span id="prevPeriodo">—</span>
             </div>
 
             <table class="sim-table">
               <tbody>
                 <tr>
                   <td>VALOR HISTÓRICO</td>
-                  <td class="val" id="prevHistorico">R$ 149.677,14</td>
+                  <td class="val" id="prevHistorico">R$ 0,00</td>
                 </tr>
                 <tr>
                   <td>VALOR DOS ACRÉSCIMOS</td>
-                  <td class="val" id="prevAcrescimos">R$ 27.761,81</td>
+                  <td class="val" id="prevAcrescimos">R$ 0,00</td>
                 </tr>
                 <tr class="highlight">
                   <td>VALOR TOTAL</td>
-                  <td class="val" id="prevTotal">R$ 177.438,95</td>
+                  <td class="val" id="prevTotal">R$ 0,00</td>
                 </tr>
                 <tr class="discount">
-                  <td>DESCONTO SOBRE OS ACRÉSCIMOS (<span id="prevDescontoPct">100,00%</span>)</td>
-                  <td class="val" id="prevDescontoVal">- R$ 27.761,81</td>
+                  <td>DESCONTO SOBRE OS ACRÉSCIMOS (<span id="prevDescontoPct">0,00%</span>)</td>
+                  <td class="val" id="prevDescontoVal">- R$ 0,00</td>
                 </tr>
                 <tr class="highlight">
                   <td>VALOR DO DÉBITO COM DESCONTO</td>
-                  <td class="val" id="prevComDesconto">R$ 149.677,14</td>
+                  <td class="val" id="prevComDesconto">R$ 0,00</td>
                 </tr>
                 <tr>
                   <td>ENTRADA</td>
-                  <td class="val" id="prevEntrada">R$ 20.000,00</td>
+                  <td class="val" id="prevEntrada">R$ 0,00</td>
                 </tr>
                 <tr class="highlight">
                   <td>SALDO A PARCELAR</td>
-                  <td class="val" id="prevSaldoParcelar">R$ 129.677,14</td>
+                  <td class="val" id="prevSaldoParcelar">R$ 0,00</td>
                 </tr>
                 <tr class="parcela-box">
-                  <td>RESTANTE EM <span id="prevParcelas">24</span> PARCELAS DE</td>
-                  <td class="val" id="prevValorParcela">R$ 6.169,96</td>
+                  <td>RESTANTE EM <span id="prevParcelas">1</span> PARCELAS DE</td>
+                  <td class="val" id="prevValorParcela">R$ 0,00</td>
                 </tr>
                 <tr>
                   <td>TAXA DE JUROS DE FINANCIAMENTO</td>
-                  <td class="val" id="prevJuros">1,09% a.m.</td>
+                  <td class="val" id="prevJuros">0,00% a.m.</td>
                 </tr>
               </tbody>
             </table>
@@ -314,166 +317,167 @@
         Selecione uma simulação aprovada na aba <strong>2. Simulações Registradas</strong> ou preencha abaixo. Os campos repetidos ao longo do Termo, da Autorização de Débito e do Formulário BB serão preenchidos automaticamente de uma só vez.
       </div>
 
-      <!-- Bloco 1: Qualificação da Prefeitura e Gestor -->
-      <div class="card">
-        <div class="card-header">
-          <h3>1. Qualificação do Município e do Gestor Constitucional</h3>
-        </div>
-        <div class="form-grid-3">
-          <div class="form-group">
-            <label>Prefeitura Municipal</label>
-            <input type="text" id="tPrefNome" placeholder="Ex.: SANTA CRUZ" />
+      <form id="formTermo" autocomplete="off" onsubmit="return false;">
+        <!-- Bloco 1: Qualificação da Prefeitura e Gestor -->
+        <div class="card">
+          <div class="card-header">
+            <h3>1. Qualificação do Município e do Gestor Constitucional</h3>
+            <button type="button" class="btn btn-sm btn-outline" onclick="limparFormularioTermo()">Limpar Formulário</button>
           </div>
-          <div class="form-group">
-            <label>Código do Município (CAGEPA)</label>
-            <input type="text" id="tPrefCod" placeholder="Ex.: 3271" oninput="atualizarIdentificadorBB()" />
-          </div>
-          <div class="form-group">
-            <label>CNPJ da Prefeitura</label>
-            <input type="text" id="tPrefCnpj" placeholder="00.000.000/0001-00" />
-          </div>
-          <div class="form-group">
-            <label>Nome Completo do(a) Prefeito(a)</label>
-            <input type="text" id="tPrefeitoNome" placeholder="NOME COMPLETO EM MAIÚSCULO" />
-          </div>
-          <div class="form-group">
-            <label>CPF do(a) Prefeito(a)</label>
-            <input type="text" id="tPrefeitoCpf" placeholder="000.000.000-00" />
-          </div>
-          <div class="form-group">
-            <label>RG e Órgão Expedidor</label>
-            <input type="text" id="tPrefeitoRg" placeholder="Ex.: 1.971.024 SSP/PB" />
-          </div>
-          <div class="form-group span-2">
-            <label>Endereço Completo do(a) Prefeito(a) (Rua, Nº, Bairro, Cidade/PB, CEP)</label>
-            <input type="text" id="tPrefeitoEndereco" placeholder="Rua José Vital de Oliveira, 42 - Centro, SANTA CRUZ/PB, CEP 58824-000" />
-          </div>
-          <div class="form-group">
-            <label>Telefone de Contato (DDD + Nº)</label>
-            <input type="text" id="tPrefTelefone" placeholder="(83) 3536-1002" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Bloco 2: Dados Bancários e Cláusulas Financeiras -->
-      <div class="card">
-        <div class="card-header">
-          <h3>2. Dados Bancários (Débito Automático ICMS) e Vigência</h3>
-        </div>
-        <div class="form-grid-3">
-          <div class="form-group">
-            <label>Agência Banco do Brasil (Pref.-DV)</label>
-            <input type="text" id="tBbAgencia" placeholder="Ex.: 0759-5" />
-          </div>
-          <div class="form-group">
-            <label>Conta Corrente (ICMS)</label>
-            <input type="text" id="tBbConta" placeholder="Ex.: 11323-9" />
-          </div>
-          <div class="form-group">
-            <label>Município da Agência BB</label>
-            <input type="text" id="tBbCidade" placeholder="Ex.: SOUSA" />
-          </div>
-          <div class="form-group">
-            <label>Nº Identificador BB (9999 + Cód. Pref.)</label>
-            <input type="text" id="tIdentificadorBb" placeholder="Ex.: 99993271" />
-          </div>
-          <div class="form-group">
-            <label>Dia do Débito Automático (Cláusula 3ª §1º)</label>
-            <input type="text" id="tDiaDebito" value="TERCEIRA terça-feira" />
-          </div>
-          <div class="form-group">
-            <label>Mês/Ano da 1ª Parcela</label>
-            <input type="text" id="tMesInicio" placeholder="Ex.: janeiro/2027" />
-          </div>
-          <div class="form-group">
-            <label>Nº da Guia de Pagamento da Entrada</label>
-            <input type="text" id="tGuiaEntrada" placeholder="Ex.: 34464997" />
-          </div>
-          <div class="form-group">
-            <label>Data Limite Pagamento Entrada (por extenso)</label>
-            <input type="text" id="tDataEntrada" placeholder="Ex.: 15 de dezembro de 2026" />
-          </div>
-          <div class="form-group">
-            <label>Período do Débito (por extenso para Cláusula 2ª)</label>
-            <input type="text" id="tPeriodoExtenso" placeholder="Ex.: janeiro de 2025 a novembro de 2026" />
-          </div>
-          <div class="form-group">
-            <label>Normativo / RECAD REFIS</label>
-            <input type="text" id="tResolucaoRefis" value="RECAD 160/2022 – REFIS CAGEPA" />
-          </div>
-          <div class="form-group">
-            <label>Resolução de Diretoria</label>
-            <input type="text" id="tResolucaoDir" value="resolução de diretoria 160/2022" />
-          </div>
-          <div class="form-group">
-            <label>Data de Assinatura do Termo</label>
-            <input type="date" id="tDataAssinatura" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Bloco 3: Diretoria CAGEPA (Atualizado com RG, CPF e Condição Individual para ambos) -->
-      <div class="card">
-        <div class="card-header">
-          <h3>3. Representantes da Credora (Diretoria CAGEPA)</h3>
-        </div>
-
-        <!-- Diretor Presidente -->
-        <p style="font-weight:700; color:var(--cagepa-navy); margin-bottom:10px; font-size:0.92rem;">Presidência</p>
-        <div class="form-grid-3" style="margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid #E2E8F0;">
-          <div class="form-group">
-            <label for="tDirPresidente">Diretor Presidente</label>
-            <input type="text" id="tDirPresidente" value="MARCUS VINÍCIUS FERNANDES NEVES" />
-          </div>
-          <div class="form-group">
-            <label for="tDirPresidenteCondicao">Condição de Representação (Presidência)</label>
-            <select id="tDirPresidenteCondicao">
-              <option value="">Titular</option>
-              <option value="em substituição">em substituição</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="tDirPresidenteQualificacao">Qualificação (Nacionalidade, Estado Civil, Profissão)</label>
-            <input type="text" id="tDirPresidenteQualificacao" value="brasileiro, casado e engenheiro civil" />
-          </div>
-          <div class="form-group">
-            <label for="tDirPresidenteRg">RG Diretor Presidente</label>
-            <input type="text" id="tDirPresidenteRg" value="1.571.429 SSP/SP" />
-          </div>
-          <div class="form-group">
-            <label for="tDirPresidenteCpf">CPF Diretor Presidente</label>
-            <input type="text" id="tDirPresidenteCpf" value="855.166.864-15" />
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label>Prefeitura Municipal</label>
+              <input type="text" id="tPrefNome" placeholder="Ex.: SANTA CRUZ" />
+            </div>
+            <div class="form-group">
+              <label>Código do Município (CAGEPA)</label>
+              <input type="text" id="tPrefCod" placeholder="Ex.: 3271" oninput="atualizarIdentificadorBB()" />
+            </div>
+            <div class="form-group">
+              <label>CNPJ da Prefeitura</label>
+              <input type="text" id="tPrefCnpj" placeholder="Ex.: 00.000.000/0001-00" />
+            </div>
+            <div class="form-group">
+              <label>Nome Completo do(a) Prefeito(a)</label>
+              <input type="text" id="tPrefeitoNome" placeholder="Ex.: NOME COMPLETO EM MAIÚSCULO" />
+            </div>
+            <div class="form-group">
+              <label>CPF do(a) Prefeito(a)</label>
+              <input type="text" id="tPrefeitoCpf" placeholder="Ex.: 000.000.000-00" />
+            </div>
+            <div class="form-group">
+              <label>RG e Órgão Expedidor</label>
+              <input type="text" id="tPrefeitoRg" placeholder="Ex.: 1.971.024 SSP/PB" />
+            </div>
+            <div class="form-group span-2">
+              <label>Endereço Completo do(a) Prefeito(a) (Rua, Nº, Bairro, Cidade/PB, CEP)</label>
+              <input type="text" id="tPrefeitoEndereco" placeholder="Ex.: Rua José Vital de Oliveira, 42 - Centro, SANTA CRUZ/PB, CEP 58824-000" />
+            </div>
+            <div class="form-group">
+              <label>Telefone de Contato (DDD + Nº)</label>
+              <input type="text" id="tPrefTelefone" placeholder="Ex.: (83) 3536-1002" />
+            </div>
           </div>
         </div>
 
-        <!-- Diretor Comercial -->
-        <p style="font-weight:700; color:var(--cagepa-navy); margin-bottom:10px; font-size:0.92rem;">Diretoria Comercial</p>
-        <div class="form-grid-3">
-          <div class="form-group">
-            <label for="tDirComercial">Diretor Comercial</label>
-            <input type="text" id="tDirComercial" value="DALMAN JODAFE NUNES FERNANDES" />
+        <!-- Bloco 2: Dados Bancários e Cláusulas Financeiras -->
+        <div class="card">
+          <div class="card-header">
+            <h3>2. Dados Bancários (Débito Automático ICMS) e Vigência</h3>
           </div>
-          <div class="form-group">
-            <label for="tDirComercialCondicao">Condição de Representação (Comercial)</label>
-            <select id="tDirComercialCondicao">
-              <option value="">Titular</option>
-              <option value="em substituição" selected>em substituição</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="tDirComercialQualificacao">Qualificação (Nacionalidade, Estado Civil, Profissão)</label>
-            <input type="text" id="tDirComercialQualificacao" value="brasileiro, casado, advogado" />
-          </div>
-          <div class="form-group">
-            <label for="tDirComercialRg">RG Diretor Comercial</label>
-            <input type="text" id="tDirComercialRg" value="2.978.124 – SSP/PB" />
-          </div>
-          <div class="form-group">
-            <label for="tDirComercialCpf">CPF Diretor Comercial</label>
-            <input type="text" id="tDirComercialCpf" value="060.868.384-10" />
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label>Agência Banco do Brasil (Pref.-DV)</label>
+              <input type="text" id="tBbAgencia" placeholder="Ex.: 0759-5" />
+            </div>
+            <div class="form-group">
+              <label>Conta Corrente (ICMS)</label>
+              <input type="text" id="tBbConta" placeholder="Ex.: 11323-9" />
+            </div>
+            <div class="form-group">
+              <label>Município da Agência BB</label>
+              <input type="text" id="tBbCidade" placeholder="Ex.: SOUSA" />
+            </div>
+            <div class="form-group">
+              <label>Nº Identificador BB (9999 + Cód. Pref.)</label>
+              <input type="text" id="tIdentificadorBb" placeholder="Ex.: 99993271" />
+            </div>
+            <div class="form-group">
+              <label>Dia do Débito Automático (Cláusula 3ª §1º)</label>
+              <input type="text" id="tDiaDebito" placeholder="Ex.: TERCEIRA terça-feira" />
+            </div>
+            <div class="form-group">
+              <label>Mês/Ano da 1ª Parcela</label>
+              <input type="text" id="tMesInicio" placeholder="Ex.: janeiro/2027" />
+            </div>
+            <div class="form-group">
+              <label>Nº da Guia de Pagamento da Entrada</label>
+              <input type="text" id="tGuiaEntrada" placeholder="Ex.: 34464997" />
+            </div>
+            <div class="form-group">
+              <label>Data Limite Pagamento Entrada (por extenso)</label>
+              <input type="text" id="tDataEntrada" placeholder="Ex.: 15 de dezembro de 2026" />
+            </div>
+            <div class="form-group">
+              <label>Período do Débito (por extenso para Cláusula 2ª)</label>
+              <input type="text" id="tPeriodoExtenso" placeholder="Ex.: janeiro de 2025 a novembro de 2026" />
+            </div>
+            <div class="form-group">
+              <label>Normativo / RECAD REFIS</label>
+              <input type="text" id="tResolucaoRefis" placeholder="Ex.: RECAD 160/2022 – REFIS CAGEPA" />
+            </div>
+            <div class="form-group">
+              <label>Resolução de Diretoria</label>
+              <input type="text" id="tResolucaoDir" placeholder="Ex.: resolução de diretoria 160/2022" />
+            </div>
+            <div class="form-group">
+              <label>Data de Assinatura do Termo</label>
+              <input type="date" id="tDataAssinatura" />
+            </div>
           </div>
         </div>
-      </div>
+
+        <!-- Bloco 3: Diretoria CAGEPA -->
+        <div class="card">
+          <div class="card-header">
+            <h3>3. Representantes da Credora (Diretoria CAGEPA)</h3>
+          </div>
+
+          <p style="font-weight:700; color:var(--cagepa-navy); margin-bottom:10px; font-size:0.92rem;">Presidência</p>
+          <div class="form-grid-3" style="margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid #E2E8F0;">
+            <div class="form-group">
+              <label for="tDirPresidente">Diretor Presidente</label>
+              <input type="text" id="tDirPresidente" placeholder="Ex.: MARCUS VINÍCIUS FERNANDES NEVES" />
+            </div>
+            <div class="form-group">
+              <label for="tDirPresidenteCondicao">Condição de Representação (Presidência)</label>
+              <select id="tDirPresidenteCondicao">
+                <option value="">Titular</option>
+                <option value="em substituição">em substituição</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="tDirPresidenteQualificacao">Qualificação (Nacionalidade, Estado Civil, Profissão)</label>
+              <input type="text" id="tDirPresidenteQualificacao" placeholder="Ex.: brasileiro, casado e engenheiro civil" />
+            </div>
+            <div class="form-group">
+              <label for="tDirPresidenteRg">RG Diretor Presidente</label>
+              <input type="text" id="tDirPresidenteRg" placeholder="Ex.: 1.571.429 SSP/SP" />
+            </div>
+            <div class="form-group">
+              <label for="tDirPresidenteCpf">CPF Diretor Presidente</label>
+              <input type="text" id="tDirPresidenteCpf" placeholder="Ex.: 855.166.864-15" />
+            </div>
+          </div>
+
+          <p style="font-weight:700; color:var(--cagepa-navy); margin-bottom:10px; font-size:0.92rem;">Diretoria Comercial</p>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="tDirComercial">Diretor Comercial</label>
+              <input type="text" id="tDirComercial" placeholder="Ex.: DALMAN JODAFE NUNES FERNANDES" />
+            </div>
+            <div class="form-group">
+              <label for="tDirComercialCondicao">Condição de Representação (Comercial)</label>
+              <select id="tDirComercialCondicao">
+                <option value="">Titular</option>
+                <option value="em substituição">em substituição</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="tDirComercialQualificacao">Qualificação (Nacionalidade, Estado Civil, Profissão)</label>
+              <input type="text" id="tDirComercialQualificacao" placeholder="Ex.: brasileiro, casado, advogado" />
+            </div>
+            <div class="form-group">
+              <label for="tDirComercialRg">RG Diretor Comercial</label>
+              <input type="text" id="tDirComercialRg" placeholder="Ex.: 2.978.124 – SSP/PB" />
+            </div>
+            <div class="form-group">
+              <label for="tDirComercialCpf">CPF Diretor Comercial</label>
+              <input type="text" id="tDirComercialCpf" placeholder="Ex.: 060.868.384-10" />
+            </div>
+          </div>
+        </div>
+      </form>
 
       <!-- Bloco 4: Upload Excel da Relação de Matrículas -->
       <div class="card">
@@ -558,15 +562,15 @@
           <span style="font-size:0.8rem; color:var(--cagepa-muted);">Criação segura via Edge Function com troca obrigatória de senha no 1º acesso</span>
         </div>
 
-        <form onsubmit="handleAdminCreateUser(event)">
+        <form id="formAdminCreateUser" autocomplete="off" onsubmit="handleAdminCreateUser(event)">
           <div class="form-grid-3">
             <div class="form-group">
               <label for="newUserName">Nome Completo do Colaborador</label>
-              <input type="text" id="newUserName" placeholder="Ex.: Maria Silva" required />
+              <input type="text" id="newUserName" placeholder="Ex.: Maria Silva" autocomplete="off" required />
             </div>
             <div class="form-group">
               <label for="newUserEmail">E-mail Institucional</label>
-              <input type="email" id="newUserEmail" placeholder="maria.silva@cagepa.pb.gov.br" required />
+              <input type="email" id="newUserEmail" placeholder="Ex.: maria.silva@cagepa.pb.gov.br" autocomplete="off" required />
             </div>
             <div class="form-group">
               <label for="newUserRole">Perfil de Acesso</label>
@@ -578,7 +582,7 @@
             </div>
             <div class="form-group">
               <label for="newUserTempPwd">Senha Genérica / Temporária (1º Acesso)</label>
-              <input type="text" id="newUserTempPwd" value="Cagepa@2026" minlength="6" required />
+              <input type="text" id="newUserTempPwd" placeholder="Ex.: Cagepa@2026" minlength="6" autocomplete="off" required />
             </div>
             <div class="form-group span-2" style="justify-content:center;">
               <label style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-top:18px;">
