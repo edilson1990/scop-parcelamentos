@@ -1,0 +1,941 @@
+// ==============================================================================
+// CAGEPA • SCOP - Sistema de Simulação e Termos de Parcelamento
+// Autenticação, Perfis (ADMIN/OPERADOR/CONSULTA), Troca de Senha no 1º Acesso,
+// Recuperação de Senha e RLS no PostgreSQL (Supabase)
+// ==============================================================================
+
+const SUPABASE_URL = "https://kelcffwsvsayrccwjxok.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_raimEL8CIJKlBckm5x8T5A_E_S-Q-xV";
+
+let supabaseClient = null;
+let currentUser = null;
+let currentPerfil = null; // { id, email, nome_completo, perfil, trocar_senha_primeiro_acesso, ativo }
+let isOfflineDemo = false;
+let isRecoveryFlow = false;
+let simulacoesCache = [];
+let simulacaoSelecionada = null;
+let matriculasCarregadas = [];
+
+document.addEventListener("DOMContentLoaded", () => {
+  if (typeof CAGEPA_LOGO_B64 !== "undefined" && CAGEPA_LOGO_B64) {
+    document.getElementById("headerLogo").src = CAGEPA_LOGO_B64;
+    document.getElementById("pdfLogo").src = CAGEPA_LOGO_B64;
+  }
+
+  popularDatalistPrefeituras();
+  atualizarDataHoje();
+  recalcularSimulacao();
+
+  if (SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("SEU-PROJETO")) {
+    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // Escuta eventos de autenticação (inclusive retorno do link "Esqueci minha senha")
+    supabaseClient.auth.onAuthStateChange(async (event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session) {
+        isRecoveryFlow = true;
+        currentUser = session.user;
+        exibirTelaTrocaObrigatoriaSenha("Redefinição de Senha", "Crie sua nova senha pessoal para concluir a recuperação de acesso.");
+      }
+    });
+
+    verificarSessaoAtiva();
+  }
+});
+
+// ==============================================================================
+// AUTENTICAÇÃO, PRIMEIRO ACESSO, PERFIS E RECUPERAÇÃO DE SENHA
+// ==============================================================================
+async function verificarSessaoAtiva() {
+  if (!supabaseClient) return;
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if (session && session.user && !isRecoveryFlow) {
+    currentUser = session.user;
+    await carregarPerfilEEntrar();
+  }
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  const alertBox = document.getElementById("loginAlert");
+  alertBox.style.display = "none";
+
+  if (!supabaseClient) {
+    showAlert(alertBox, "Configure SUPABASE_URL e SUPABASE_ANON_KEY no arquivo app.js ou use o Modo Demonstração Local.", "danger");
+    return;
+  }
+
+  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  if (error) {
+    showAlert(alertBox, "Falha na autenticação: E-mail ou senha inválidos.", "danger");
+    return;
+  }
+
+  document.getElementById("loginPassword").value = "";
+  currentUser = data.user;
+  await carregarPerfilEEntrar();
+}
+
+async function carregarPerfilEEntrar() {
+  const alertBox = document.getElementById("loginAlert");
+
+  // Busca perfil via RPC segura (get_meu_perfil)
+  const { data: perfis, error } = await supabaseClient.rpc("get_meu_perfil");
+  const perfil = perfis && perfis.length ? perfis[0] : null;
+
+  if (error || !perfil) {
+    await supabaseClient.auth.signOut();
+    showAlert(alertBox, "Usuário sem perfil vinculado na tabela perfis_usuarios. Solicite liberação ao Administrador SCOP.", "danger");
+    return;
+  }
+
+  if (!perfil.ativo) {
+    await supabaseClient.auth.signOut();
+    showAlert(alertBox, "Seu acesso está desativado. Entre em contato com o Administrador SCOP.", "danger");
+    return;
+  }
+
+  currentPerfil = perfil;
+
+  // Verifica se é primeiro acesso com senha genérica
+  if (perfil.trocar_senha_primeiro_acesso) {
+    exibirTelaTrocaObrigatoriaSenha(
+      "Primeiro Acesso • Defina sua Senha Pessoal",
+      "Você acessou com uma senha genérica/temporária. Por segurança, defina uma senha pessoal para liberar o sistema."
+    );
+    return;
+  }
+
+  ativarInterfaceAutenticada(perfil.nome_completo || perfil.email, perfil.perfil, false);
+}
+
+function exibirTelaTrocaObrigatoriaSenha(titulo, subtitulo) {
+  document.getElementById("loginSection").style.display = "none";
+  document.getElementById("appMain").style.display = "none";
+  document.getElementById("forcePasswordSection").style.display = "flex";
+  document.getElementById("pwdChangeTitle").textContent = titulo;
+  document.getElementById("pwdChangeSubtitle").textContent = subtitulo;
+}
+
+async function handleUpdatePassword(event) {
+  event.preventDefault();
+  const p1 = document.getElementById("newPersonalPassword").value;
+  const p2 = document.getElementById("confirmPersonalPassword").value;
+  const alertBox = document.getElementById("pwdChangeAlert");
+  alertBox.style.display = "none";
+
+  if (p1 !== p2) {
+    showAlert(alertBox, "As senhas digitadas não conferem.", "danger");
+    return;
+  }
+
+  if (p1.length < 8) {
+    showAlert(alertBox, "A nova senha pessoal deve ter no mínimo 8 caracteres.", "danger");
+    return;
+  }
+
+  const { error } = await supabaseClient.auth.updateUser({ password: p1 });
+  if (error) {
+    showAlert(alertBox, "Erro ao atualizar senha: " + error.message, "danger");
+    return;
+  }
+
+  // Marca no perfil que a senha inicial já foi alterada
+  if (currentUser) {
+    await supabaseClient
+      .from("perfis_usuarios")
+      .update({ trocar_senha_primeiro_acesso: false, updated_at: new Date().toISOString() })
+      .eq("id", currentUser.id);
+  }
+
+  document.getElementById("newPersonalPassword").value = "";
+  document.getElementById("confirmPersonalPassword").value = "";
+  document.getElementById("forcePasswordSection").style.display = "none";
+  isRecoveryFlow = false;
+
+  await carregarPerfilEEntrar();
+}
+
+function toggleRecoveryMode(showRecovery) {
+  const alertBox = document.getElementById("loginAlert");
+  alertBox.style.display = "none";
+  document.getElementById("loginForm").style.display = showRecovery ? "none" : "block";
+  document.getElementById("recoveryForm").style.display = showRecovery ? "block" : "none";
+  document.getElementById("authCardTitle").textContent = showRecovery
+    ? "Recuperar Senha • SCOP"
+    : "Acesso Restrito • SCOP / GECB";
+  document.getElementById("authCardSubtitle").textContent = showRecovery
+    ? "Enviaremos um link seguro para você cadastrar uma nova senha."
+    : "Autentique-se com suas credenciais institucionais.";
+}
+
+async function handlePasswordRecovery(event) {
+  event.preventDefault();
+  const email = document.getElementById("recoveryEmail").value.trim();
+  const alertBox = document.getElementById("loginAlert");
+
+  if (!supabaseClient) {
+    showAlert(alertBox, "Configure o Supabase para utilizar o envio de e-mail de recuperação.", "danger");
+    return;
+  }
+
+  const redirectUrl = window.location.origin + window.location.pathname;
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: redirectUrl });
+
+  if (error) {
+    showAlert(alertBox, "Não foi possível enviar o e-mail: " + error.message, "danger");
+    return;
+  }
+
+  showAlert(alertBox, "Se o e-mail estiver cadastrado, você receberá em instantes um link para redefinir sua senha.", "success");
+}
+
+function enterOfflineDemo() {
+  isOfflineDemo = true;
+  currentUser = { id: "demo-local", email: "admin.demo@cagepa.pb.gov.br" };
+  currentPerfil = {
+    id: "demo-local",
+    email: "admin.demo@cagepa.pb.gov.br",
+    nome_completo: "Administrador Demo (Local)",
+    perfil: "ADMIN",
+    trocar_senha_primeiro_acesso: false,
+    ativo: true
+  };
+  ativarInterfaceAutenticada("Admin Demo (Local)", "ADMIN", true);
+}
+
+function ativarInterfaceAutenticada(label, role, demo) {
+  document.getElementById("loginSection").style.display = "none";
+  document.getElementById("forcePasswordSection").style.display = "none";
+  document.getElementById("appMain").style.display = "block";
+  document.getElementById("btnLogout").style.display = "inline-flex";
+  document.getElementById("userEmailLabel").textContent = label;
+
+  const profileBadge = document.getElementById("userProfileBadge");
+  profileBadge.textContent = `Perfil: ${role}`;
+  profileBadge.style.display = "inline-block";
+
+  const badge = document.getElementById("connectionBadge");
+  badge.textContent = demo ? "Armazenamento Local" : "Conectado • RLS Ativo";
+
+  // Controle de exibição por Perfil (RBAC)
+  const isAdmin = role === "ADMIN";
+  const isConsulta = role === "CONSULTA";
+
+  document.getElementById("tabBtnAdmin").style.display = isAdmin ? "inline-flex" : "none";
+  document.getElementById("btnSalvarSimulacao").style.display = isConsulta ? "none" : "inline-flex";
+  document.getElementById("btnGerarTermo").style.display = isConsulta ? "none" : "inline-flex";
+
+  if (isAdmin) carregarUsuariosAdmin();
+  carregarSimulacoes();
+}
+
+async function logoutUser() {
+  if (supabaseClient && !isOfflineDemo) {
+    await supabaseClient.auth.signOut();
+  }
+  currentUser = null;
+  currentPerfil = null;
+  isOfflineDemo = false;
+  document.getElementById("appMain").style.display = "none";
+  document.getElementById("forcePasswordSection").style.display = "none";
+  document.getElementById("loginSection").style.display = "flex";
+  document.getElementById("btnLogout").style.display = "none";
+  document.getElementById("userProfileBadge").style.display = "none";
+  document.getElementById("userEmailLabel").textContent = "";
+  document.getElementById("connectionBadge").textContent = "Aguardando Autenticação";
+}
+
+function switchTab(tabId) {
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tabId);
+  });
+  document.querySelectorAll(".tab-panel").forEach(panel => {
+    panel.classList.toggle("active", panel.id === tabId);
+  });
+  if (tabId === "tabHistorico") carregarSimulacoes();
+  if (tabId === "tabTermo") atualizarResumoTermo();
+  if (tabId === "tabAdmin") carregarUsuariosAdmin();
+}
+
+// ==============================================================================
+// MÓDULO 4: ADMINISTRAÇÃO DE USUÁRIOS E PERFIS (APENAS ADMIN)
+// ==============================================================================
+async function handleAdminCreateUser(event) {
+  event.preventDefault();
+  const fb = document.getElementById("adminCreateFeedback");
+  const nome_completo = document.getElementById("newUserName").value.trim();
+  const email = document.getElementById("newUserEmail").value.trim().toLowerCase();
+  const perfil = document.getElementById("newUserRole").value;
+  const senha_temporaria = document.getElementById("newUserTempPwd").value;
+  const forcar_troca = document.getElementById("newUserForceChange").checked;
+
+  if (isOfflineDemo) {
+    const users = JSON.parse(localStorage.getItem("cagepa_scop_demo_users") || "[]");
+    users.push({
+      id: "u-" + Date.now(),
+      nome_completo,
+      email,
+      perfil,
+      trocar_senha_primeiro_acesso: forcar_troca,
+      ativo: true
+    });
+    localStorage.setItem("cagepa_scop_demo_users", JSON.stringify(users));
+    fb.innerHTML = `<div class="alert alert-success">Usuário <strong>${escapeHTML(nome_completo)}</strong> cadastrado no modo local!</div>`;
+    carregarUsuariosAdmin();
+    return;
+  }
+
+  fb.innerHTML = `<div class="alert alert-info">Criando usuário com segurança no Supabase Auth...</div>`;
+
+  const { data, error } = await supabaseClient.functions.invoke("criar-usuario-scop", {
+    body: { email, nome_completo, perfil, senha_temporaria, forcar_troca }
+  });
+
+  if (error || (data && data.error)) {
+    const msg = (data && data.error) || error.message;
+    fb.innerHTML = `<div class="alert alert-danger">Erro ao cadastrar usuário: ${escapeHTML(msg)}</div>`;
+    return;
+  }
+
+  document.getElementById("newUserName").value = "";
+  document.getElementById("newUserEmail").value = "";
+  fb.innerHTML = `<div class="alert alert-success">Usuário <strong>${escapeHTML(nome_completo)}</strong> (${escapeHTML(email)}) criado com sucesso! Senha inicial: <code>${escapeHTML(senha_temporaria)}</code>.</div>`;
+  carregarUsuariosAdmin();
+}
+
+async function carregarUsuariosAdmin() {
+  const tbody = document.getElementById("adminUsersTableBody");
+  if (!tbody) return;
+
+  let usuarios = [];
+  if (isOfflineDemo) {
+    usuarios = JSON.parse(localStorage.getItem("cagepa_scop_demo_users") || "[]");
+  } else if (supabaseClient) {
+    const { data, error } = await supabaseClient
+      .from("perfis_usuarios")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (!error && data) usuarios = data;
+  }
+
+  if (!usuarios.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#64748B; padding:18px;">Nenhum usuário listado ainda.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = usuarios.map(u => `
+    <tr>
+      <td><strong>${escapeHTML(u.nome_completo)}</strong></td>
+      <td>${escapeHTML(u.email)}</td>
+      <td>
+        <select onchange="alterarPerfilUsuario('${escapeHTML(u.id)}', this.value)" style="padding:4px 8px; border-radius:6px; border:1px solid #CBD5E1;">
+          <option value="ADMIN" ${u.perfil === "ADMIN" ? "selected" : ""}>ADMIN</option>
+          <option value="OPERADOR" ${u.perfil === "OPERADOR" ? "selected" : ""}>OPERADOR</option>
+          <option value="CONSULTA" ${u.perfil === "CONSULTA" ? "selected" : ""}>CONSULTA</option>
+        </select>
+      </td>
+      <td>${u.trocar_senha_primeiro_acesso ? "Sim (Obrigatória)" : "Não"}</td>
+      <td>
+        <span class="status-pill ${u.ativo ? "status-ESCOLHIDA" : "status-EM_NEGOCIACAO"}">
+          ${u.ativo ? "Ativo" : "Bloqueado"}
+        </span>
+      </td>
+      <td style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button class="btn btn-sm btn-outline" onclick="forcarTrocaSenhaUsuario('${escapeHTML(u.id)}')">Forçar 1º Acesso</button>
+        <button class="btn btn-sm btn-outline" onclick="alternarStatusUsuario('${escapeHTML(u.id)}', ${!u.ativo})">
+          ${u.ativo ? "Bloquear" : "Reativar"}
+        </button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+async function alterarPerfilUsuario(userId, novoPerfil) {
+  if (isOfflineDemo) {
+    const users = JSON.parse(localStorage.getItem("cagepa_scop_demo_users") || "[]");
+    users.forEach(u => { if (u.id === userId) u.perfil = novoPerfil; });
+    localStorage.setItem("cagepa_scop_demo_users", JSON.stringify(users));
+    return;
+  }
+  await supabaseClient.from("perfis_usuarios").update({ perfil: novoPerfil, updated_at: new Date().toISOString() }).eq("id", userId);
+}
+
+async function forcarTrocaSenhaUsuario(userId) {
+  if (isOfflineDemo) {
+    const users = JSON.parse(localStorage.getItem("cagepa_scop_demo_users") || "[]");
+    users.forEach(u => { if (u.id === userId) u.trocar_senha_primeiro_acesso = true; });
+    localStorage.setItem("cagepa_scop_demo_users", JSON.stringify(users));
+    carregarUsuariosAdmin();
+    return;
+  }
+  await supabaseClient.from("perfis_usuarios").update({ trocar_senha_primeiro_acesso: true, updated_at: new Date().toISOString() }).eq("id", userId);
+  carregarUsuariosAdmin();
+}
+
+async function alternarStatusUsuario(userId, novoStatus) {
+  if (isOfflineDemo) {
+    const users = JSON.parse(localStorage.getItem("cagepa_scop_demo_users") || "[]");
+    users.forEach(u => { if (u.id === userId) u.ativo = novoStatus; });
+    localStorage.setItem("cagepa_scop_demo_users", JSON.stringify(users));
+    carregarUsuariosAdmin();
+    return;
+  }
+  await supabaseClient.from("perfis_usuarios").update({ ativo: novoStatus, updated_at: new Date().toISOString() }).eq("id", userId);
+  carregarUsuariosAdmin();
+}
+
+// ==============================================================================
+// MÓDULO 1: SIMULADOR FINANCEIRO & PDF INSTITUCIONAL
+// ==============================================================================
+function popularDatalistPrefeituras() {
+  const dl = document.getElementById("prefeiturasDatalist");
+  if (!dl || typeof PREFEITURAS_PB === "undefined") return;
+  dl.innerHTML = PREFEITURAS_PB.map(p => {
+    const label = p.cod ? `${p.cod} - ${p.nome}` : p.nome;
+    return `<option value="${escapeHTML(label)}"></option>`;
+  }).join("");
+}
+
+function onPrefeituraInput() {
+  const val = document.getElementById("prefeituraSearch").value.trim().toUpperCase();
+  const match = PREFEITURAS_PB.find(p => {
+    const full = p.cod ? `${p.cod} - ${p.nome}` : p.nome;
+    return full.toUpperCase() === val || p.nome.toUpperCase() === val || (p.cod && p.cod === val);
+  });
+  if (match) {
+    document.getElementById("simCodPref").value = match.cod || "";
+    document.getElementById("simNomePref").value = match.nome;
+    recalcularSimulacao();
+  }
+}
+
+function calcularValores() {
+  const historico = Math.max(0, parseFloat(document.getElementById("simHistorico").value) || 0);
+  const acrescimos = Math.max(0, parseFloat(document.getElementById("simAcrescimos").value) || 0);
+  const descontoPct = Math.min(100, Math.max(0, parseFloat(document.getElementById("simDescontoPct").value) || 0));
+  const entrada = Math.max(0, parseFloat(document.getElementById("simEntrada").value) || 0);
+  const parcelas = Math.max(1, parseInt(document.getElementById("simParcelas").value, 10) || 1);
+  const jurosPct = Math.max(0, parseFloat(document.getElementById("simJurosPct").value) || 0);
+
+  const total = round2(historico + acrescimos);
+  const valorDesconto = round2((acrescimos * descontoPct) / 100);
+  const comDesconto = round2(total - valorDesconto);
+  const saldoParcelar = round2(Math.max(0, comDesconto - entrada));
+
+  const taxaMensal = jurosPct / 100;
+  let valorParcela = 0;
+  if (saldoParcelar > 0) {
+    if (taxaMensal === 0) {
+      valorParcela = round2(saldoParcelar / parcelas);
+    } else {
+      const fator = Math.pow(1 + taxaMensal, parcelas);
+      valorParcela = round2(saldoParcelar * ((taxaMensal * fator) / (fator - 1)));
+    }
+  }
+
+  const saldoFinalReceber = round2(entrada + valorParcela * parcelas);
+
+  return {
+    prefeitura_cod: document.getElementById("simCodPref").value.trim() || "S/N",
+    prefeitura_nome: (document.getElementById("simNomePref").value.trim() || "MUNICÍPIO NÃO INFORMADO").toUpperCase(),
+    periodo_debito: document.getElementById("simPeriodo").value.trim() || "-",
+    valor_historico: historico,
+    valor_acrescimos: acrescimos,
+    valor_total: total,
+    percentual_desconto: descontoPct,
+    valor_desconto: valorDesconto,
+    valor_com_desconto: comDesconto,
+    valor_entrada: entrada,
+    saldo_parcelar: saldoParcelar,
+    num_parcelas: parcelas,
+    taxa_juros: jurosPct,
+    valor_parcela: valorParcela,
+    saldo_final_receber: saldoFinalReceber,
+    observacoes: document.getElementById("simObs").value.trim()
+  };
+}
+
+function recalcularSimulacao() {
+  const c = calcularValores();
+  document.getElementById("prevPrefNome").textContent = c.prefeitura_nome;
+  document.getElementById("prevPrefCod").textContent = c.prefeitura_cod;
+  document.getElementById("prevPeriodo").textContent = c.periodo_debito;
+  document.getElementById("prevHistorico").textContent = formatBRL(c.valor_historico);
+  document.getElementById("prevAcrescimos").textContent = formatBRL(c.valor_acrescimos);
+  document.getElementById("prevTotal").textContent = formatBRL(c.valor_total);
+  document.getElementById("prevDescontoPct").textContent = formatPct(c.percentual_desconto) + "%";
+  document.getElementById("prevDescontoVal").textContent = "- " + formatBRL(c.valor_desconto);
+  document.getElementById("prevComDesconto").textContent = formatBRL(c.valor_com_desconto);
+  document.getElementById("prevEntrada").textContent = formatBRL(c.valor_entrada);
+  document.getElementById("prevSaldoParcelar").textContent = formatBRL(c.saldo_parcelar);
+  document.getElementById("prevParcelas").textContent = c.num_parcelas;
+  document.getElementById("prevValorParcela").textContent = formatBRL(c.valor_parcela);
+  document.getElementById("prevJuros").textContent = formatPct(c.taxa_juros) + "% a.m.";
+  document.getElementById("prevSaldoFinal").textContent = formatBRL(c.saldo_final_receber);
+}
+
+function atualizarDataHoje() {
+  const opcoes = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
+  document.getElementById("prevDataHoje").textContent = new Date().toLocaleDateString("pt-BR", opcoes);
+  const hojeISO = new Date().toISOString().split("T")[0];
+  const dtInput = document.getElementById("tDataAssinatura");
+  if (dtInput && !dtInput.value) dtInput.value = hojeISO;
+}
+
+function imprimirSimulacaoPDF() {
+  recalcularSimulacao();
+  const c = calcularValores();
+  const origTitle = document.title;
+  document.title = `Simulação ${c.prefeitura_nome} - ${new Date().toLocaleDateString("pt-BR").replace(/\//g, "")}`;
+  window.print();
+  document.title = origTitle;
+}
+
+async function salvarSimulacao() {
+  const c = calcularValores();
+  const fb = document.getElementById("simSaveFeedback");
+
+  if (!c.prefeitura_nome || c.prefeitura_nome === "MUNICÍPIO NÃO INFORMADO") {
+    fb.innerHTML = `<div class="alert alert-danger">Informe a Prefeitura antes de registrar a simulação.</div>`;
+    return;
+  }
+
+  const payload = {
+    ...c,
+    status: "EM_NEGOCIACAO",
+    created_by_email: currentUser ? currentUser.email : "desconhecido"
+  };
+
+  if (isOfflineDemo) {
+    const lista = JSON.parse(localStorage.getItem("cagepa_scop_simulacoes") || "[]");
+    payload.id = "local-" + Date.now();
+    payload.created_at = new Date().toISOString();
+    lista.unshift(payload);
+    localStorage.setItem("cagepa_scop_simulacoes", JSON.stringify(lista));
+    fb.innerHTML = `<div class="alert alert-success">Simulação registrada localmente com sucesso!</div>`;
+    carregarSimulacoes();
+    return;
+  }
+
+  const { error } = await supabaseClient.from("simulacoes").insert([payload]);
+  if (error) {
+    fb.innerHTML = `<div class="alert alert-danger">Erro ao salvar no banco: ${escapeHTML(error.message)}</div>`;
+    return;
+  }
+
+  fb.innerHTML = `<div class="alert alert-success">Simulação registrada com sucesso no banco de dados!</div>`;
+  carregarSimulacoes();
+}
+
+// ==============================================================================
+// MÓDULO 2: HISTÓRICO & SELEÇÃO DA PROPOSTA APROVADA
+// ==============================================================================
+async function carregarSimulacoes() {
+  if (isOfflineDemo) {
+    simulacoesCache = JSON.parse(localStorage.getItem("cagepa_scop_simulacoes") || "[]");
+    renderHistorico();
+    return;
+  }
+
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient
+    .from("simulacoes")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (!error && data) {
+    simulacoesCache = data;
+    renderHistorico();
+  }
+}
+
+function renderHistorico() {
+  const tbody = document.getElementById("historicoTableBody");
+  const filtroPref = (document.getElementById("filtroPrefeitura").value || "").toUpperCase();
+  const filtroSt = document.getElementById("filtroStatus").value;
+  const isConsulta = currentPerfil && currentPerfil.perfil === "CONSULTA";
+
+  const filtradas = simulacoesCache.filter(s => {
+    const matchPref = !filtroPref || s.prefeitura_nome.includes(filtroPref) || String(s.prefeitura_cod).includes(filtroPref);
+    const matchSt = !filtroSt || s.status === filtroSt;
+    return matchPref && matchSt;
+  });
+
+  if (!filtradas.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:#64748B; padding:20px;">Nenhuma simulação encontrada.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtradas.map(s => {
+    const dt = new Date(s.created_at).toLocaleDateString("pt-BR");
+    const statusLabels = {
+      EM_NEGOCIACAO: "Em Negociação",
+      ESCOLHIDA: "Escolhida / Aprovada",
+      TERMO_GERADO: "Termo Gerado"
+    };
+    const btnAcao = isConsulta
+      ? `<span style="font-size:0.8rem; color:#64748B;">Somente leitura</span>`
+      : `<button class="btn btn-sm btn-success" onclick="selecionarComoEscolhida('${escapeHTML(s.id)}')">Selecionar p/ Termo</button>`;
+
+    return `
+      <tr>
+        <td>${escapeHTML(dt)}</td>
+        <td><strong>${escapeHTML(s.prefeitura_nome)}</strong><br><small>Cód: ${escapeHTML(s.prefeitura_cod)}</small></td>
+        <td>${escapeHTML(s.periodo_debito)}</td>
+        <td>${formatBRL(s.valor_com_desconto)}</td>
+        <td>${formatBRL(s.valor_entrada)}</td>
+        <td><strong>${s.num_parcelas}x</strong> de ${formatBRL(s.valor_parcela)}</td>
+        <td>${formatPct(s.taxa_juros)}%</td>
+        <td><span class="status-pill status-${escapeHTML(s.status)}">${statusLabels[s.status] || s.status}</span></td>
+        <td>${btnAcao}</td>
+      </tr>
+    `;
+  }).join("");
+}
+
+async function selecionarComoEscolhida(simId) {
+  const sim = simulacoesCache.find(x => x.id === simId);
+  if (!sim) return;
+
+  if (isOfflineDemo) {
+    simulacoesCache.forEach(x => { if (x.id === simId) x.status = "ESCOLHIDA"; });
+    localStorage.setItem("cagepa_scop_simulacoes", JSON.stringify(simulacoesCache));
+  } else if (supabaseClient) {
+    await supabaseClient.from("simulacoes").update({ status: "ESCOLHIDA", updated_at: new Date().toISOString() }).eq("id", simId);
+  }
+
+  simulacaoSelecionada = { ...sim, status: "ESCOLHIDA" };
+
+  document.getElementById("tPrefNome").value = sim.prefeitura_nome;
+  document.getElementById("tPrefCod").value = sim.prefeitura_cod;
+  document.getElementById("tPeriodoExtenso").value = converterPeriodoParaExtenso(sim.periodo_debito);
+  atualizarIdentificadorBB();
+
+  switchTab("tabTermo");
+}
+
+function atualizarIdentificadorBB() {
+  const cod = document.getElementById("tPrefCod").value.trim();
+  if (cod) {
+    document.getElementById("tIdentificadorBb").value = "9999" + cod;
+  }
+}
+
+// ==============================================================================
+// MÓDULO 3: UPLOAD EXCEL DE MATRÍCULAS E GERAÇÃO DO TERMO (.DOCX)
+// ==============================================================================
+function handleExcelMatriculas(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const data = new Uint8Array(e.target.result);
+    const workbook = XLSX.read(data, { type: "array" });
+    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+    matriculasCarregadas = [];
+    rows.forEach(row => {
+      const keys = Object.keys(row);
+      const kMat = keys.find(k => normalizarTexto(k).includes("matricula"));
+      const kNome = keys.find(k => normalizarTexto(k).includes("nome"));
+      const kDeb = keys.find(k => normalizarTexto(k).includes("debito") || normalizarTexto(k).includes("valor"));
+
+      if (kMat && row[kMat] !== "") {
+        const valorNum = parseNumeroBR(row[kDeb]);
+        matriculasCarregadas.push({
+          matricula: String(row[kMat]).trim(),
+          nome_conta: String(row[kNome] || "").trim().toUpperCase(),
+          debito_num: valorNum,
+          debito_atualizado: formatNumeroSemSimbolo(valorNum)
+        });
+      }
+    });
+
+    renderMatriculasPreview();
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderMatriculasPreview() {
+  const badge = document.getElementById("matriculasBadge");
+  const summary = document.getElementById("matriculasSummary");
+  const table = document.getElementById("matriculasPreviewTable");
+  const tbody = document.getElementById("matriculasTableBody");
+
+  const soma = round2(matriculasCarregadas.reduce((acc, m) => acc + m.debito_num, 0));
+  badge.textContent = `${matriculasCarregadas.length} matrículas carregadas`;
+
+  if (!matriculasCarregadas.length) {
+    table.style.display = "none";
+    summary.innerHTML = `<div class="alert alert-danger">Nenhuma linha válida encontrada. Verifique se a planilha contém as colunas: Matrícula, Nome na Conta e Débito Atualizado.</div>`;
+    return;
+  }
+
+  const sim = simulacaoSelecionada || calcularValores();
+  const diff = Math.abs(soma - sim.valor_total);
+  const avisoDiff = diff > 0.05
+    ? `<br><span style="color:#B45309;">Atenção: A soma das matrículas (${formatBRL(soma)}) difere do Valor Total da simulação (${formatBRL(sim.valor_total)}).</span>`
+    : `<br><span style="color:#0F766E;">Conferência OK: Soma das matrículas compatível com o Valor Total da dívida.</span>`;
+
+  summary.innerHTML = `<div class="alert alert-success"><strong>Total das Matrículas Importadas:</strong> ${formatBRL(soma)} (${matriculasCarregadas.length} imóveis)${avisoDiff}</div>`;
+
+  tbody.innerHTML = matriculasCarregadas.map((m, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td>${escapeHTML(m.matricula)}</td>
+      <td>${escapeHTML(m.nome_conta)}</td>
+      <td style="text-align:right;">${escapeHTML(m.debito_atualizado)}</td>
+    </tr>
+  `).join("");
+  table.style.display = "table";
+}
+
+function atualizarResumoTermo() {
+  const sim = simulacaoSelecionada || calcularValores();
+  const box = document.getElementById("termoResumoFinanceiro");
+  box.innerHTML = `
+    <strong>Dados Financeiros Vinculados ao Termo:</strong><br>
+    Prefeitura: <strong>${escapeHTML(sim.prefeitura_nome)} (Cód. ${escapeHTML(sim.prefeitura_cod)})</strong> |
+    Valor Total: <strong>${formatBRL(sim.valor_total)}</strong> |
+    Desconto (${formatPct(sim.percentual_desconto)}%): <strong>${formatBRL(sim.valor_desconto)}</strong> |
+    Entrada: <strong>${formatBRL(sim.valor_entrada)}</strong> |
+    Saldo a Parcelar: <strong>${sim.num_parcelas}x de ${formatBRL(sim.valor_parcela)}</strong> (Juros: ${formatPct(sim.taxa_juros)}% a.m.)
+  `;
+}
+
+async function gerarTermoDocx() {
+  const fb = document.getElementById("termoFeedback");
+  const sim = simulacaoSelecionada || calcularValores();
+
+  const prefNome = document.getElementById("tPrefNome").value.trim().toUpperCase();
+  const prefCnpj = document.getElementById("tPrefCnpj").value.trim();
+  const prefeitoNome = document.getElementById("tPrefeitoNome").value.trim().toUpperCase();
+
+  if (!prefNome || !prefCnpj || !prefeitoNome) {
+    fb.innerHTML = `<div class="alert alert-danger">Preencha ao menos Prefeitura, CNPJ e Nome do(a) Prefeito(a) antes de gerar o Termo.</div>`;
+    return;
+  }
+
+  try {
+    const resp = await fetch("TERMO_PARCELAMENTO_TEMPLATE.docx");
+    if (!resp.ok) throw new Error("Não foi possível carregar TERMO_PARCELAMENTO_TEMPLATE.docx. Sirva os arquivos via HTTP (GitHub Pages / Netlify / Live Server).");
+    const arrayBuffer = await resp.arrayBuffer();
+
+    const zip = new PizZip(arrayBuffer);
+    const doc = new window.docxtemplater(zip, {
+      paragraphLoop: true,
+      linebreaks: true
+    });
+
+    const dataAssinaturaISO = document.getElementById("tDataAssinatura").value || new Date().toISOString().split("T")[0];
+    const dataExtenso = formatarDataPorExtenso(dataAssinaturaISO);
+
+    const templateData = {
+      prefeitura_nome: prefNome,
+      prefeitura_cod: document.getElementById("tPrefCod").value.trim(),
+      prefeitura_cnpj: prefCnpj,
+      prefeito_nome: prefeitoNome,
+      prefeito_cpf: document.getElementById("tPrefeitoCpf").value.trim(),
+      prefeito_rg: document.getElementById("tPrefeitoRg").value.trim(),
+      prefeito_endereco: document.getElementById("tPrefeitoEndereco").value.trim(),
+      prefeitura_telefone: document.getElementById("tPrefTelefone").value.trim(),
+
+      valor_historico: formatNumeroSemSimbolo(sim.valor_historico),
+      valor_acrescimos: formatNumeroSemSimbolo(sim.valor_acrescimos),
+      valor_total: formatNumeroSemSimbolo(sim.valor_total),
+      valor_total_extenso: moedaParaExtenso(sim.valor_total),
+
+      percentual_desconto: formatPct(sim.percentual_desconto),
+      percentual_desconto_extenso: percentualParaExtenso(sim.percentual_desconto),
+      valor_desconto: formatNumeroSemSimbolo(sim.valor_desconto),
+      valor_desconto_extenso: moedaParaExtenso(sim.valor_desconto),
+
+      valor_entrada: formatNumeroSemSimbolo(sim.valor_entrada),
+      valor_entrada_extenso: moedaParaExtenso(sim.valor_entrada),
+      data_vencimento_entrada: document.getElementById("tDataEntrada").value.trim(),
+      numero_guia_entrada: document.getElementById("tGuiaEntrada").value.trim(),
+
+      saldo_parcelar: formatNumeroSemSimbolo(sim.saldo_parcelar),
+      saldo_parcelar_extenso: moedaParaExtenso(sim.saldo_parcelar),
+      num_parcelas: String(sim.num_parcelas),
+      num_parcelas_extenso: inteiroParaExtenso(sim.num_parcelas),
+      valor_parcela: formatNumeroSemSimbolo(sim.valor_parcela),
+      valor_parcela_extenso: moedaParaExtenso(sim.valor_parcela),
+      taxa_juros: formatPct(sim.taxa_juros),
+      taxa_juros_extenso: percentualParaExtenso(sim.taxa_juros),
+      mes_inicio_parcelas: document.getElementById("tMesInicio").value.trim(),
+
+      periodo_debito_extenso: document.getElementById("tPeriodoExtenso").value.trim() || sim.periodo_debito,
+      resolucao_refis: document.getElementById("tResolucaoRefis").value.trim(),
+      resolucao_diretoria: document.getElementById("tResolucaoDir").value.trim(),
+      dia_debito_icms: document.getElementById("tDiaDebito").value.trim(),
+
+      bb_agencia: document.getElementById("tBbAgencia").value.trim(),
+      bb_conta: document.getElementById("tBbConta").value.trim(),
+      bb_cidade_agencia: document.getElementById("tBbCidade").value.trim().toUpperCase(),
+      identificador_bb: document.getElementById("tIdentificadorBb").value.trim(),
+
+      diretor_presidente: document.getElementById("tDirPresidente").value.trim().toUpperCase(),
+      diretor_comercial: document.getElementById("tDirComercial").value.trim().toUpperCase(),
+      obs_substituicao: document.getElementById("tObsSubstituicao").value.trim(),
+      diretor_comercial_rg: document.getElementById("tDirComercialRg").value.trim(),
+      diretor_comercial_cpf: document.getElementById("tDirComercialCpf").value.trim(),
+
+      data_assinatura_extenso: dataExtenso,
+      data_assinatura_maiusculo: dataExtenso.toUpperCase(),
+
+      matriculas: matriculasCarregadas.length ? matriculasCarregadas : [
+        { matricula: "-", nome_conta: "NENHUMA MATRÍCULA IMPORTADA", debito_atualizado: "0,00" }
+      ]
+    };
+
+    doc.render(templateData);
+
+    const outBlob = doc.getZip().generate({
+      type: "blob",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    });
+
+    const nomeArquivo = `TERMO_PARCELAMENTO_${prefNome.replace(/\s+/g, "_")}.docx`;
+    saveAs(outBlob, nomeArquivo);
+
+    if (simulacaoSelecionada && simulacaoSelecionada.id) {
+      if (isOfflineDemo) {
+        simulacoesCache.forEach(x => { if (x.id === simulacaoSelecionada.id) x.status = "TERMO_GERADO"; });
+        localStorage.setItem("cagepa_scop_simulacoes", JSON.stringify(simulacoesCache));
+      } else if (supabaseClient) {
+        await supabaseClient.from("simulacoes").update({ status: "TERMO_GERADO" }).eq("id", simulacaoSelecionada.id);
+        await supabaseClient.from("termos_gerados").insert([{
+          simulacao_id: simulacaoSelecionada.id,
+          prefeitura_cod: templateData.prefeitura_cod,
+          prefeitura_nome: prefNome,
+          prefeitura_cnpj: prefCnpj,
+          prefeito_nome: prefeitoNome,
+          resolucao_refis: templateData.resolucao_refis,
+          numero_guia_entrada: templateData.numero_guia_entrada,
+          data_vencimento_entrada: templateData.data_vencimento_entrada,
+          mes_inicio_parcelas: templateData.mes_inicio_parcelas,
+          bb_agencia: templateData.bb_agencia,
+          bb_conta: templateData.bb_conta,
+          qtd_matriculas: matriculasCarregadas.length,
+          soma_matriculas: round2(matriculasCarregadas.reduce((a, m) => a + m.debito_num, 0)),
+          dados_completos: templateData,
+          created_by_email: currentUser ? currentUser.email : ""
+        }]);
+      }
+    }
+
+    fb.innerHTML = `<div class="alert alert-success">Documento <strong>${escapeHTML(nomeArquivo)}</strong> gerado com sucesso!</div>`;
+  } catch (err) {
+    fb.innerHTML = `<div class="alert alert-danger">Erro ao gerar o Termo: ${escapeHTML(err.message)}</div>`;
+  }
+}
+
+// ==============================================================================
+// UTILITÁRIOS DE FORMATAÇÃO, SEGURANÇA (XSS) E VALOR POR EXTENSO (PT-BR)
+// ==============================================================================
+function showAlert(el, msg, type) {
+  el.className = `alert alert-${type}`;
+  el.textContent = msg;
+  el.style.display = "block";
+}
+
+function round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+function formatBRL(v) { return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+function formatNumeroSemSimbolo(v) { return Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function formatPct(v) { return Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+function parseNumeroBR(val) {
+  if (typeof val === "number") return val;
+  if (!val) return 0;
+  const limpo = String(val).replace(/[R$\s.]/g, "").replace(",", ".");
+  return parseFloat(limpo) || 0;
+}
+
+function normalizarTexto(str) {
+  return String(str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function escapeHTML(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatarDataPorExtenso(isoDate) {
+  const meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const [ano, mes, dia] = isoDate.split("-");
+  return `${dia} de ${meses[parseInt(mes, 10) - 1]} de ${ano}`;
+}
+
+function converterPeriodoParaExtenso(periodo) {
+  const meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  return periodo.replace(/(\d{2})\/(\d{4})/g, (_, m, a) => {
+    const idx = parseInt(m, 10) - 1;
+    return meses[idx] ? `${meses[idx]} de ${a}` : `${m}/${a}`;
+  });
+}
+
+function inteiroParaExtenso(n) {
+  n = Math.floor(Math.abs(Number(n) || 0));
+  if (n === 0) return "zero";
+  const unidades = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove"];
+  const especiais = ["dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
+  const dezenas = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+  const centenas = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+
+  function grupo3(num) {
+    if (num === 0) return "";
+    if (num === 100) return "cem";
+    let partes = [];
+    const c = Math.floor(num / 100);
+    const resto = num % 100;
+    if (c > 0) partes.push(centenas[c]);
+    if (resto >= 10 && resto <= 19) {
+      partes.push(especiais[resto - 10]);
+    } else {
+      const d = Math.floor(resto / 10);
+      const u = resto % 10;
+      if (d > 0) partes.push(dezenas[d]);
+      if (u > 0) partes.push(unidades[u]);
+    }
+    return partes.join(" e ");
+  }
+
+  const milhoes = Math.floor(n / 1000000);
+  const milhares = Math.floor((n % 1000000) / 1000);
+  const resto = n % 1000;
+  let res = [];
+
+  if (milhoes > 0) res.push(grupo3(milhoes) + (milhoes === 1 ? " milhão" : " milhões"));
+  if (milhares > 0) res.push((milhares === 1 ? "mil" : grupo3(milhares) + " mil"));
+  if (resto > 0) res.push(grupo3(resto));
+
+  return res.join(", ").replace(/, ([^,]*)$/, " e $1");
+}
+
+function moedaParaExtenso(valor) {
+  const v = round2(Math.abs(Number(valor) || 0));
+  const reais = Math.floor(v);
+  const centavos = Math.round((v - reais) * 100);
+  let partes = [];
+  if (reais > 0) partes.push(inteiroParaExtenso(reais) + (reais === 1 ? " real" : " reais"));
+  if (centavos > 0) partes.push(inteiroParaExtenso(centavos) + (centavos === 1 ? " centavo" : " centavos"));
+  if (!partes.length) return "zero reais";
+  return partes.join(" e ");
+}
+
+function percentualParaExtenso(pct) {
+  const v = round2(Math.abs(Number(pct) || 0));
+  const inteiro = Math.floor(v);
+  const dec = Math.round((v - inteiro) * 100);
+  if (dec === 0) return `${inteiroParaExtenso(inteiro)} por cento`;
+  return `${inteiroParaExtenso(inteiro)} vírgula ${inteiroParaExtenso(dec)} por cento`;
+}
