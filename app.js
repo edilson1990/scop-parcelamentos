@@ -1,7 +1,7 @@
 // ==============================================================================
 // CAGEPA • SCOP - Sistema de Simulação e Termos de Parcelamento
 // Autenticação, Perfis (ADMIN/OPERADOR/CONSULTA), Troca de Senha no 1º Acesso,
-// Recuperação de Senha e RLS no PostgreSQL (Supabase)
+// Recuperação de Senha, Histórico de Simulações e Histórico de Termos (.DOCX)
 // ==============================================================================
 
 const SUPABASE_URL = "https://kelcffwsvsayrccwjxok.supabase.co";
@@ -13,6 +13,7 @@ let currentPerfil = null; // { id, email, nome_completo, perfil, trocar_senha_pr
 let isOfflineDemo = false;
 let isRecoveryFlow = false;
 let simulacoesCache = [];
+let termosCache = [];
 let simulacaoSelecionada = null;
 let matriculasCarregadas = [];
 
@@ -231,6 +232,7 @@ function ativarInterfaceAutenticada(label, role, demo) {
 
   if (isAdmin) carregarUsuariosAdmin();
   carregarSimulacoes();
+  carregarHistoricoTermos();
 }
 
 async function logoutUser() {
@@ -258,11 +260,12 @@ function switchTab(tabId) {
   });
   if (tabId === "tabHistorico") carregarSimulacoes();
   if (tabId === "tabTermo") atualizarResumoTermo();
+  if (tabId === "tabHistoricoTermos") carregarHistoricoTermos();
   if (tabId === "tabAdmin") carregarUsuariosAdmin();
 }
 
 // ==============================================================================
-// MÓDULO 4: ADMINISTRAÇÃO DE USUÁRIOS E PERFIS (APENAS ADMIN)
+// MÓDULO 5: ADMINISTRAÇÃO DE USUÁRIOS E PERFIS (APENAS ADMIN)
 // ==============================================================================
 async function handleAdminCreateUser(event) {
   event.preventDefault();
@@ -408,6 +411,7 @@ function popularDatalistPrefeituras() {
 
 function onPrefeituraInput() {
   const val = document.getElementById("prefeituraSearch").value.trim().toUpperCase();
+  if (typeof PREFEITURAS_PB === "undefined") return;
   const match = PREFEITURAS_PB.find(p => {
     const full = p.cod ? `${p.cod} - ${p.nome}` : p.nome;
     return full.toUpperCase() === val || p.nome.toUpperCase() === val || (p.cod && p.cod === val);
@@ -511,10 +515,14 @@ async function salvarSimulacao() {
     return;
   }
 
+  const nomeAutor = (currentPerfil && currentPerfil.nome_completo) || (currentUser && currentUser.email) || "Usuário SCOP";
+  const emailAutor = currentUser ? currentUser.email : "desconhecido";
+
   const payload = {
     ...c,
     status: "EM_NEGOCIACAO",
-    created_by_email: currentUser ? currentUser.email : "desconhecido"
+    created_by_nome: nomeAutor,
+    created_by_email: emailAutor
   };
 
   if (isOfflineDemo) {
@@ -539,7 +547,7 @@ async function salvarSimulacao() {
 }
 
 // ==============================================================================
-// MÓDULO 2: HISTÓRICO & SELEÇÃO DA PROPOSTA APROVADA
+// MÓDULO 2: HISTÓRICO & SELEÇÃO DA PROPOSTA APROVADA (SIMULAÇÕES)
 // ==============================================================================
 async function carregarSimulacoes() {
   if (isOfflineDemo) {
@@ -562,42 +570,59 @@ async function carregarSimulacoes() {
 
 function renderHistorico() {
   const tbody = document.getElementById("historicoTableBody");
+  if (!tbody) return;
+
   const filtroPref = (document.getElementById("filtroPrefeitura").value || "").toUpperCase();
   const filtroSt = document.getElementById("filtroStatus").value;
   const isConsulta = currentPerfil && currentPerfil.perfil === "CONSULTA";
 
   const filtradas = simulacoesCache.filter(s => {
-    const matchPref = !filtroPref || s.prefeitura_nome.includes(filtroPref) || String(s.prefeitura_cod).includes(filtroPref);
+    const autor = (s.created_by_nome || s.created_by_email || "").toUpperCase();
+    const matchPref = !filtroPref
+      || (s.prefeitura_nome || "").toUpperCase().includes(filtroPref)
+      || String(s.prefeitura_cod || "").includes(filtroPref)
+      || autor.includes(filtroPref);
     const matchSt = !filtroSt || s.status === filtroSt;
     return matchPref && matchSt;
   });
 
   if (!filtradas.length) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:#64748B; padding:20px;">Nenhuma simulação encontrada.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; color:#64748B; padding:20px;">Nenhuma simulação encontrada.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = filtradas.map(s => {
-    const dt = new Date(s.created_at).toLocaleDateString("pt-BR");
+    const dt = new Date(s.created_at).toLocaleString("pt-BR", {
+      day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
+    });
+    const autorExibicao = s.created_by_nome || s.created_by_email || "—";
+    const dividaTotal = s.valor_total != null
+      ? Number(s.valor_total)
+      : round2(Number(s.valor_historico || 0) + Number(s.valor_acrescimos || 0));
+
     const statusLabels = {
       EM_NEGOCIACAO: "Em Negociação",
       ESCOLHIDA: "Escolhida / Aprovada",
       TERMO_GERADO: "Termo Gerado"
     };
+
     const btnAcao = isConsulta
       ? `<span style="font-size:0.8rem; color:#64748B;">Somente leitura</span>`
       : `<button class="btn btn-sm btn-success" onclick="selecionarComoEscolhida('${escapeHTML(s.id)}')">Selecionar p/ Termo</button>`;
 
     return `
       <tr>
-        <td>${escapeHTML(dt)}</td>
-        <td><strong>${escapeHTML(s.prefeitura_nome)}</strong><br><small>Cód: ${escapeHTML(s.prefeitura_cod)}</small></td>
-        <td>${escapeHTML(s.periodo_debito)}</td>
-        <td>${formatBRL(s.valor_com_desconto)}</td>
+        <td style="white-space:nowrap;">${escapeHTML(dt)}</td>
+        <td><strong>${escapeHTML(autorExibicao)}</strong></td>
+        <td><strong>${escapeHTML(s.prefeitura_nome)}</strong><br><small style="color:#64748B;">Cód: ${escapeHTML(s.prefeitura_cod)}</small></td>
+        <td>${escapeHTML(s.periodo_debito || "—")}</td>
+        <td>${formatBRL(dividaTotal)}</td>
+        <td>${formatPct(s.percentual_desconto)}%</td>
+        <td><strong>${formatBRL(s.valor_com_desconto)}</strong></td>
         <td>${formatBRL(s.valor_entrada)}</td>
         <td><strong>${s.num_parcelas}x</strong> de ${formatBRL(s.valor_parcela)}</td>
         <td>${formatPct(s.taxa_juros)}%</td>
-        <td><span class="status-pill status-${escapeHTML(s.status)}">${statusLabels[s.status] || s.status}</span></td>
+        <td><span class="status-pill status-${escapeHTML(s.status)}">${statusLabels[s.status] || escapeHTML(s.status)}</span></td>
         <td>${btnAcao}</td>
       </tr>
     `;
@@ -619,7 +644,7 @@ async function selecionarComoEscolhida(simId) {
 
   document.getElementById("tPrefNome").value = sim.prefeitura_nome;
   document.getElementById("tPrefCod").value = sim.prefeitura_cod;
-  document.getElementById("tPeriodoExtenso").value = converterPeriodoParaExtenso(sim.periodo_debito);
+  document.getElementById("tPeriodoExtenso").value = converterPeriodoParaExtenso(sim.periodo_debito || "");
   atualizarIdentificadorBB();
 
   switchTab("tabTermo");
@@ -716,11 +741,29 @@ function atualizarResumoTermo() {
   `;
 }
 
+function capturarSnapshotFormularioTermo() {
+  const camposIds = [
+    "tPrefNome", "tPrefCod", "tPrefCnpj",
+    "tPrefeitoNome", "tPrefeitoCpf", "tPrefeitoRg", "tPrefeitoEndereco", "tPrefTelefone",
+    "tBbAgencia", "tBbConta", "tBbCidade", "tIdentificadorBb", "tDiaDebito", "tMesInicio",
+    "tGuiaEntrada", "tDataEntrada", "tPeriodoExtenso", "tResolucaoRefis", "tResolucaoDir", "tDataAssinatura",
+    "tDirPresidente", "tDirPresidenteCondicao", "tDirPresidenteQualificacao", "tDirPresidenteRg", "tDirPresidenteCpf",
+    "tDirComercial", "tDirComercialCondicao", "tDirComercialQualificacao", "tDirComercialRg", "tDirComercialCpf"
+  ];
+  const snapshot = {};
+  camposIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) snapshot[id] = el.value;
+  });
+  return snapshot;
+}
+
 async function gerarTermoDocx() {
   const fb = document.getElementById("termoFeedback");
   const sim = simulacaoSelecionada || calcularValores();
 
   const prefNome = document.getElementById("tPrefNome").value.trim().toUpperCase();
+  const prefCod = document.getElementById("tPrefCod").value.trim() || sim.prefeitura_cod || "S_N";
   const prefCnpj = document.getElementById("tPrefCnpj").value.trim();
   const prefeitoNome = document.getElementById("tPrefeitoNome").value.trim().toUpperCase();
 
@@ -743,9 +786,21 @@ async function gerarTermoDocx() {
     const dataAssinaturaISO = document.getElementById("tDataAssinatura").value || new Date().toISOString().split("T")[0];
     const dataExtenso = formatarDataPorExtenso(dataAssinaturaISO);
 
+    const dirPresNome = document.getElementById("tDirPresidente").value.trim().toUpperCase();
+    const dirPresCondicao = (document.getElementById("tDirPresidenteCondicao")?.value || "").trim();
+    const dirPresQual = (document.getElementById("tDirPresidenteQualificacao")?.value || "brasileiro, casado e engenheiro civil").trim();
+    const dirPresRg = (document.getElementById("tDirPresidenteRg")?.value || "").trim();
+    const dirPresCpf = (document.getElementById("tDirPresidenteCpf")?.value || "").trim();
+
+    const dirComNome = document.getElementById("tDirComercial").value.trim().toUpperCase();
+    const dirComCondicao = (document.getElementById("tDirComercialCondicao")?.value || "").trim();
+    const dirComQual = (document.getElementById("tDirComercialQualificacao")?.value || "brasileiro, casado, advogado").trim();
+    const dirComRg = document.getElementById("tDirComercialRg").value.trim();
+    const dirComCpf = document.getElementById("tDirComercialCpf").value.trim();
+
     const templateData = {
       prefeitura_nome: prefNome,
-      prefeitura_cod: document.getElementById("tPrefCod").value.trim(),
+      prefeitura_cod: prefCod,
       prefeitura_cnpj: prefCnpj,
       prefeito_nome: prefeitoNome,
       prefeito_cpf: document.getElementById("tPrefeitoCpf").value.trim(),
@@ -788,11 +843,22 @@ async function gerarTermoDocx() {
       bb_cidade_agencia: document.getElementById("tBbCidade").value.trim().toUpperCase(),
       identificador_bb: document.getElementById("tIdentificadorBb").value.trim(),
 
-      diretor_presidente: document.getElementById("tDirPresidente").value.trim().toUpperCase(),
-      diretor_comercial: document.getElementById("tDirComercial").value.trim().toUpperCase(),
-      obs_substituicao: document.getElementById("tObsSubstituicao").value.trim(),
-      diretor_comercial_rg: document.getElementById("tDirComercialRg").value.trim(),
-      diretor_comercial_cpf: document.getElementById("tDirComercialCpf").value.trim(),
+      // Diretor Presidente (Individualizado)
+      diretor_presidente: dirPresNome,
+      diretor_presidente_condicao: dirPresCondicao,
+      diretor_presidente_qualificacao: dirPresQual,
+      diretor_presidente_rg: dirPresRg,
+      diretor_presidente_cpf: dirPresCpf,
+
+      // Diretor Comercial (Individualizado)
+      diretor_comercial: dirComNome,
+      diretor_comercial_condicao: dirComCondicao,
+      diretor_comercial_qualificacao: dirComQual,
+      diretor_comercial_rg: dirComRg,
+      diretor_comercial_cpf: dirComCpf,
+
+      // Retrocompatibilidade caso a tag antiga ainda exista no template
+      obs_substituicao: dirComCondicao || dirPresCondicao,
 
       data_assinatura_extenso: dataExtenso,
       data_assinatura_maiusculo: dataExtenso.toUpperCase(),
@@ -809,38 +875,215 @@ async function gerarTermoDocx() {
       mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     });
 
-    const nomeArquivo = `TERMO_PARCELAMENTO_${prefNome.replace(/\s+/g, "_")}.docx`;
+    const dataTag = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const nomeArquivo = `TERMO_PARCELAMENTO_${prefNome.replace(/\s+/g, "_")}_${dataTag}.docx`;
     saveAs(outBlob, nomeArquivo);
 
-    if (simulacaoSelecionada && simulacaoSelecionada.id) {
-      if (isOfflineDemo) {
+    const nomeAutor = (currentPerfil && currentPerfil.nome_completo) || (currentUser && currentUser.email) || "Usuário SCOP";
+    const emailAutor = currentUser ? currentUser.email : "";
+    const snapshotForm = capturarSnapshotFormularioTermo();
+
+    const registroTermo = {
+      simulacao_id: (simulacaoSelecionada && simulacaoSelecionada.id) || null,
+      prefeitura_cod: prefCod,
+      prefeitura_nome: prefNome,
+      prefeitura_cnpj: prefCnpj,
+      prefeito_nome: prefeitoNome,
+      periodo_debito: sim.periodo_debito || templateData.periodo_debito_extenso,
+      valor_com_desconto: sim.valor_com_desconto,
+      valor_entrada: sim.valor_entrada,
+      saldo_parcelar: sim.saldo_parcelar,
+      num_parcelas: sim.num_parcelas,
+      valor_parcela: sim.valor_parcela,
+      taxa_juros: sim.taxa_juros,
+      diretor_presidente: dirPresNome,
+      diretor_presidente_condicao: dirPresCondicao || "Titular",
+      diretor_comercial: dirComNome,
+      diretor_comercial_condicao: dirComCondicao || "Titular",
+      resolucao_refis: templateData.resolucao_refis,
+      numero_guia_entrada: templateData.numero_guia_entrada,
+      data_vencimento_entrada: templateData.data_vencimento_entrada,
+      mes_inicio_parcelas: templateData.mes_inicio_parcelas,
+      bb_agencia: templateData.bb_agencia,
+      bb_conta: templateData.bb_conta,
+      qtd_matriculas: matriculasCarregadas.length,
+      soma_matriculas: round2(matriculasCarregadas.reduce((a, m) => a + m.debito_num, 0)),
+      arquivo_nome: nomeArquivo,
+      arquivo_path: "",
+      dados_completos: {
+        ...templateData,
+        _form_inputs: snapshotForm,
+        _simulacao_vinculada: sim
+      },
+      created_by_nome: nomeAutor,
+      created_by_email: emailAutor
+    };
+
+    if (isOfflineDemo) {
+      if (simulacaoSelecionada && simulacaoSelecionada.id) {
         simulacoesCache.forEach(x => { if (x.id === simulacaoSelecionada.id) x.status = "TERMO_GERADO"; });
         localStorage.setItem("cagepa_scop_simulacoes", JSON.stringify(simulacoesCache));
-      } else if (supabaseClient) {
-        await supabaseClient.from("simulacoes").update({ status: "TERMO_GERADO" }).eq("id", simulacaoSelecionada.id);
-        await supabaseClient.from("termos_gerados").insert([{
-          simulacao_id: simulacaoSelecionada.id,
-          prefeitura_cod: templateData.prefeitura_cod,
-          prefeitura_nome: prefNome,
-          prefeitura_cnpj: prefCnpj,
-          prefeito_nome: prefeitoNome,
-          resolucao_refis: templateData.resolucao_refis,
-          numero_guia_entrada: templateData.numero_guia_entrada,
-          data_vencimento_entrada: templateData.data_vencimento_entrada,
-          mes_inicio_parcelas: templateData.mes_inicio_parcelas,
-          bb_agencia: templateData.bb_agencia,
-          bb_conta: templateData.bb_conta,
-          qtd_matriculas: matriculasCarregadas.length,
-          soma_matriculas: round2(matriculasCarregadas.reduce((a, m) => a + m.debito_num, 0)),
-          dados_completos: templateData,
-          created_by_email: currentUser ? currentUser.email : ""
-        }]);
       }
+      const histLocal = JSON.parse(localStorage.getItem("cagepa_scop_termos") || "[]");
+      registroTermo.id = "termo-local-" + Date.now();
+      registroTermo.created_at = new Date().toISOString();
+      histLocal.unshift(registroTermo);
+      localStorage.setItem("cagepa_scop_termos", JSON.stringify(histLocal));
+      carregarHistoricoTermos();
+    } else if (supabaseClient) {
+      if (simulacaoSelecionada && simulacaoSelecionada.id) {
+        await supabaseClient.from("simulacoes").update({ status: "TERMO_GERADO" }).eq("id", simulacaoSelecionada.id);
+      }
+
+      // Faz upload do .DOCX gerado para o Storage
+      const storagePath = `${prefCod}/${Date.now()}_${nomeArquivo}`;
+      const { error: upErr } = await supabaseClient.storage
+        .from("termos-docx")
+        .upload(storagePath, outBlob, {
+          contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          upsert: false
+        });
+
+      if (!upErr) {
+        registroTermo.arquivo_path = storagePath;
+      } else {
+        console.warn("Aviso no upload do Storage:", upErr.message);
+      }
+
+      const { error: dbErr } = await supabaseClient.from("termos_gerados").insert([registroTermo]);
+      if (dbErr) {
+        fb.innerHTML = `<div class="alert alert-danger">Documento baixado, mas erro ao registrar histórico: ${escapeHTML(dbErr.message)}</div>`;
+        return;
+      }
+      carregarHistoricoTermos();
     }
 
-    fb.innerHTML = `<div class="alert alert-success">Documento <strong>${escapeHTML(nomeArquivo)}</strong> gerado com sucesso!</div>`;
+    fb.innerHTML = `<div class="alert alert-success">Documento <strong>${escapeHTML(nomeArquivo)}</strong> gerado, baixado e registrado no histórico com sucesso!</div>`;
   } catch (err) {
     fb.innerHTML = `<div class="alert alert-danger">Erro ao gerar o Termo: ${escapeHTML(err.message)}</div>`;
+  }
+}
+
+// ==============================================================================
+// MÓDULO 4: HISTÓRICO DE TERMOS CONFECCIONADOS (.DOCX)
+// ==============================================================================
+async function carregarHistoricoTermos() {
+  const tbody = document.getElementById("historicoTermosTableBody");
+  if (!tbody) return;
+
+  if (isOfflineDemo) {
+    termosCache = JSON.parse(localStorage.getItem("cagepa_scop_termos") || "[]");
+    renderHistoricoTermos();
+    return;
+  }
+
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient
+    .from("termos_gerados")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (!error && data) {
+    termosCache = data;
+    renderHistoricoTermos();
+  }
+}
+
+function renderHistoricoTermos() {
+  const tbody = document.getElementById("historicoTermosTableBody");
+  if (!tbody) return;
+
+  const busca = (document.getElementById("filtroTermoBusca")?.value || "").toUpperCase().trim();
+  const filtrados = termosCache.filter(t => {
+    if (!busca) return true;
+    const autor = (t.created_by_nome || t.created_by_email || "").toUpperCase();
+    return (
+      (t.prefeitura_nome || "").toUpperCase().includes(busca) ||
+      String(t.prefeitura_cod || "").includes(busca) ||
+      autor.includes(busca)
+    );
+  });
+
+  if (!filtrados.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#64748B; padding:20px;">Nenhum termo confeccionado encontrado.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtrados.map(t => {
+    const dt = new Date(t.created_at).toLocaleString("pt-BR", {
+      day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
+    });
+    const autor = t.created_by_nome || t.created_by_email || "—";
+    const saldoParcelar = t.saldo_parcelar != null ? formatBRL(t.saldo_parcelar) : "—";
+    const parcelamento = t.num_parcelas && t.valor_parcela != null
+      ? `<strong>${t.num_parcelas}x</strong> de ${formatBRL(t.valor_parcela)}`
+      : "—";
+
+    const presCond = t.diretor_presidente_condicao === "em substituição" ? " (Subst.)" : "";
+    const comCond = t.diretor_comercial_condicao === "em substituição" ? " (Subst.)" : "";
+
+    const btnBaixar = t.arquivo_path
+      ? `<button class="btn btn-sm btn-primary" onclick="baixarTermoArquivado('${escapeHTML(t.arquivo_path)}', '${escapeHTML(t.arquivo_nome || "TERMO_PARCELAMENTO.docx")}')">Baixar .DOCX</button>`
+      : `<span style="font-size:0.78rem; color:#64748B;">Sem arquivo nuvem</span>`;
+
+    return `
+      <tr>
+        <td style="white-space:nowrap;">${escapeHTML(dt)}</td>
+        <td><strong>${escapeHTML(autor)}</strong><br><small style="color:#64748B;">${escapeHTML(t.created_by_email || "")}</small></td>
+        <td><strong>${escapeHTML(t.prefeitura_nome || "—")}</strong><br><small style="color:#64748B;">Cód: ${escapeHTML(t.prefeitura_cod || "—")}</small></td>
+        <td>${escapeHTML(t.periodo_debito || "—")}</td>
+        <td><strong>${saldoParcelar}</strong></td>
+        <td>${parcelamento}</td>
+        <td style="font-size:0.8rem;">
+          Pres.: ${escapeHTML(t.diretor_presidente || "—")}${presCond}<br>
+          Com.: ${escapeHTML(t.diretor_comercial || "—")}${comCond}
+        </td>
+        <td style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${btnBaixar}
+          <button class="btn btn-sm btn-outline" onclick="reabrirDadosTermo('${escapeHTML(t.id)}')">Reabrir</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+async function baixarTermoArquivado(arquivoPath, arquivoNome) {
+  try {
+    const { data, error } = await supabaseClient.storage
+      .from("termos-docx")
+      .download(arquivoPath);
+    if (error) throw error;
+    saveAs(data, arquivoNome);
+  } catch (err) {
+    alert("Erro ao baixar o arquivo .DOCX: " + err.message);
+  }
+}
+
+function reabrirDadosTermo(termoId) {
+  const termo = termosCache.find(t => t.id === termoId);
+  if (!termo || !termo.dados_completos) {
+    alert("Os dados detalhados deste termo não estão disponíveis para reabertura.");
+    return;
+  }
+
+  const formInputs = termo.dados_completos._form_inputs;
+  if (formInputs) {
+    Object.keys(formInputs).forEach(id => {
+      const el = document.getElementById(id);
+      if (el && formInputs[id] !== undefined) {
+        el.value = formInputs[id];
+      }
+    });
+  }
+
+  if (termo.dados_completos._simulacao_vinculada) {
+    simulacaoSelecionada = termo.dados_completos._simulacao_vinculada;
+  }
+
+  switchTab("tabTermo");
+  const banner = document.getElementById("termoSimBanner");
+  if (banner) {
+    banner.innerHTML = `Dados carregados do termo confeccionado por <strong>${escapeHTML(termo.created_by_nome || termo.created_by_email)}</strong> em ${new Date(termo.created_at).toLocaleDateString("pt-BR")}. Ajuste o que precisar e gere uma nova via.`;
   }
 }
 

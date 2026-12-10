@@ -106,9 +106,10 @@
   <main id="appMain" class="container" style="display:none;">
     <nav class="nav-tabs">
       <button class="tab-btn active" data-tab="tabSimulador" onclick="switchTab('tabSimulador')">1. Nova Simulação &amp; PDF</button>
-      <button class="tab-btn" data-tab="tabHistorico" onclick="switchTab('tabHistorico')">2. Simulações Registradas &amp; Escolha</button>
+      <button class="tab-btn" data-tab="tabHistorico" onclick="switchTab('tabHistorico'); carregarSimulacoes();">2. Simulações Registradas &amp; Escolha</button>
       <button class="tab-btn" data-tab="tabTermo" onclick="switchTab('tabTermo')">3. Confecção do Termo (.DOCX)</button>
-      <button class="tab-btn" id="tabBtnAdmin" data-tab="tabAdmin" style="display:none;" onclick="switchTab('tabAdmin')">4. Administração de Usuários</button>
+      <button class="tab-btn" data-tab="tabHistoricoTermos" onclick="switchTab('tabHistoricoTermos'); carregarHistoricoTermos();">4. Histórico de Termos (.DOCX)</button>
+      <button class="tab-btn" id="tabBtnAdmin" data-tab="tabAdmin" style="display:none;" onclick="switchTab('tabAdmin')">5. Administração de Usuários</button>
     </nav>
 
     <!-- ABA 1: SIMULADOR -->
@@ -266,13 +267,13 @@
       </div>
     </section>
 
-    <!-- ABA 2: HISTÓRICO & APROVAÇÃO -->
+    <!-- ABA 2: HISTÓRICO & APROVAÇÃO DE SIMULAÇÕES -->
     <section id="tabHistorico" class="tab-panel">
       <div class="card">
         <div class="card-header">
-          <h3>Simulações Registradas por Prefeitura</h3>
+          <h3>Simulações Registradas por Prefeitura / Órgão</h3>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <input type="text" id="filtroPrefeitura" placeholder="Filtrar por prefeitura..." oninput="renderHistorico()" style="padding:7px 12px; border:1px solid #CBD5E1; border-radius:6px;" />
+            <input type="text" id="filtroPrefeitura" placeholder="Filtrar por município ou usuário..." oninput="renderHistorico()" style="padding:7px 12px; border:1px solid #CBD5E1; border-radius:6px;" />
             <select id="filtroStatus" onchange="renderHistorico()" style="padding:7px 12px; border:1px solid #CBD5E1; border-radius:6px;">
               <option value="">Todos os Status</option>
               <option value="EM_NEGOCIACAO">Em Negociação</option>
@@ -287,13 +288,16 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>Data</th>
-                <th>Prefeitura (Cód.)</th>
+                <th>Data / Hora</th>
+                <th>Usuário</th>
+                <th>Município / Órgão (Cód.)</th>
                 <th>Período</th>
+                <th>Dívida Total</th>
+                <th>% Desc.</th>
                 <th>Débito c/ Desc.</th>
                 <th>Entrada</th>
                 <th>Parcelamento</th>
-                <th>Juros</th>
+                <th>% Juros</th>
                 <th>Status</th>
                 <th>Ações</th>
               </tr>
@@ -408,30 +412,64 @@
         </div>
       </div>
 
-      <!-- Bloco 3: Diretoria CAGEPA -->
+      <!-- Bloco 3: Diretoria CAGEPA (Atualizado com RG, CPF e Condição Individual para ambos) -->
       <div class="card">
         <div class="card-header">
           <h3>3. Representantes da Credora (Diretoria CAGEPA)</h3>
         </div>
-        <div class="form-grid-3">
+
+        <!-- Diretor Presidente -->
+        <p style="font-weight:700; color:var(--cagepa-navy); margin-bottom:10px; font-size:0.92rem;">Presidência</p>
+        <div class="form-grid-3" style="margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid #E2E8F0;">
           <div class="form-group">
-            <label>Diretor Presidente</label>
+            <label for="tDirPresidente">Diretor Presidente</label>
             <input type="text" id="tDirPresidente" value="MARCUS VINÍCIUS FERNANDES NEVES" />
           </div>
           <div class="form-group">
-            <label>Diretor Comercial</label>
+            <label for="tDirPresidenteCondicao">Condição de Representação (Presidência)</label>
+            <select id="tDirPresidenteCondicao">
+              <option value="">Titular</option>
+              <option value="em substituição">em substituição</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tDirPresidenteQualificacao">Qualificação (Nacionalidade, Estado Civil, Profissão)</label>
+            <input type="text" id="tDirPresidenteQualificacao" value="brasileiro, casado e engenheiro civil" />
+          </div>
+          <div class="form-group">
+            <label for="tDirPresidenteRg">RG Diretor Presidente</label>
+            <input type="text" id="tDirPresidenteRg" value="1.571.429 SSP/SP" />
+          </div>
+          <div class="form-group">
+            <label for="tDirPresidenteCpf">CPF Diretor Presidente</label>
+            <input type="text" id="tDirPresidenteCpf" value="855.166.864-15" />
+          </div>
+        </div>
+
+        <!-- Diretor Comercial -->
+        <p style="font-weight:700; color:var(--cagepa-navy); margin-bottom:10px; font-size:0.92rem;">Diretoria Comercial</p>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="tDirComercial">Diretor Comercial</label>
             <input type="text" id="tDirComercial" value="DALMAN JODAFE NUNES FERNANDES" />
           </div>
           <div class="form-group">
-            <label>Condição de Representação</label>
-            <input type="text" id="tObsSubstituicao" value="em substituição" />
+            <label for="tDirComercialCondicao">Condição de Representação (Comercial)</label>
+            <select id="tDirComercialCondicao">
+              <option value="">Titular</option>
+              <option value="em substituição" selected>em substituição</option>
+            </select>
           </div>
           <div class="form-group">
-            <label>RG Diretor Comercial</label>
+            <label for="tDirComercialQualificacao">Qualificação (Nacionalidade, Estado Civil, Profissão)</label>
+            <input type="text" id="tDirComercialQualificacao" value="brasileiro, casado, advogado" />
+          </div>
+          <div class="form-group">
+            <label for="tDirComercialRg">RG Diretor Comercial</label>
             <input type="text" id="tDirComercialRg" value="2.978.124 – SSP/PB" />
           </div>
           <div class="form-group">
-            <label>CPF Diretor Comercial</label>
+            <label for="tDirComercialCpf">CPF Diretor Comercial</label>
             <input type="text" id="tDirComercialCpf" value="060.868.384-10" />
           </div>
         </div>
@@ -475,13 +513,44 @@
         <div id="termoResumoFinanceiro" class="alert alert-info"></div>
 
         <div class="actions-row">
-          <button type="button" id="btnGerarTermo" class="btn btn-success" onclick="gerarTermoDocx()">Gerar e Baixar Termo de Parcelamento (.DOCX)</button>
+          <button type="button" id="btnGerarTermo" class="btn btn-success" onclick="gerarTermoDocx()">Gerar, Registrar e Baixar Termo (.DOCX)</button>
         </div>
         <div id="termoFeedback" style="margin-top:12px;"></div>
       </div>
     </section>
 
-    <!-- ABA 4: ADMINISTRAÇÃO DE USUÁRIOS (APENAS PERFIL ADMIN) -->
+    <!-- ABA 4: HISTÓRICO DE TERMOS CONFECCIONADOS (.DOCX) -->
+    <section id="tabHistoricoTermos" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h3>Histórico de Termos de Parcelamento Confeccionados (.DOCX)</h3>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <input type="text" id="filtroTermoBusca" placeholder="Filtrar por município, código ou servidor..." oninput="renderHistoricoTermos()" style="padding:7px 12px; border:1px solid #CBD5E1; border-radius:6px; min-width:260px;" />
+            <button class="btn btn-sm btn-outline" onclick="carregarHistoricoTermos()">Atualizar</button>
+          </div>
+        </div>
+
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Data / Hora</th>
+                <th>Confeccionado por</th>
+                <th>Município / Órgão (Cód.)</th>
+                <th>Período</th>
+                <th>Valor Parcelado</th>
+                <th>Parcelamento</th>
+                <th>Diretoria Signatária</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="historicoTermosTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 5: ADMINISTRAÇÃO DE USUÁRIOS (APENAS PERFIL ADMIN) -->
     <section id="tabAdmin" class="tab-panel">
       <div class="card">
         <div class="card-header">
