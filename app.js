@@ -27,12 +27,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   popularDatalistPrefeituras();
   atualizarDataHoje();
-  recalcularSimulacao();
+  limparTodosFormularios();
 
   if (SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("SEU-PROJETO")) {
     supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    // Escuta eventos de autenticação (inclusive retorno do link "Esqueci minha senha")
     supabaseClient.auth.onAuthStateChange(async (event, session) => {
       if (event === "PASSWORD_RECOVERY" && session) {
         isRecoveryFlow = true;
@@ -44,6 +43,106 @@ document.addEventListener("DOMContentLoaded", () => {
     verificarSessaoAtiva();
   }
 });
+
+// ==============================================================================
+// LIMPEZA DE FORMULÁRIOS E RESET DE ESTADO ENTRE SESSÕES / NOVAS SIMULAÇÕES
+// ==============================================================================
+function iniciarNovaSimulacao() {
+  const form = document.getElementById("formSimulacao");
+  if (form) form.reset();
+
+  const ids = [
+    "prefeituraSearch", "simCodPref", "simNomePref", "simPeriodo",
+    "simHistorico", "simAcrescimos", "simDescontoPct", "simEntrada",
+    "simParcelas", "simJurosPct", "simObs"
+  ];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+
+  const fb = document.getElementById("simSaveFeedback");
+  if (fb) fb.innerHTML = "";
+
+  simulacaoSelecionada = null;
+  recalcularSimulacao();
+
+  const searchInput = document.getElementById("prefeituraSearch");
+  if (searchInput) searchInput.focus();
+}
+
+function limparFormularioTermo() {
+  const form = document.getElementById("formTermo");
+  if (form) form.reset();
+
+  const textIds = [
+    "tPrefNome", "tPrefCod", "tPrefCnpj",
+    "tPrefeitoNome", "tPrefeitoCpf", "tPrefeitoRg", "tPrefeitoEndereco", "tPrefTelefone",
+    "tBbAgencia", "tBbConta", "tBbCidade", "tIdentificadorBb", "tDiaDebito", "tMesInicio",
+    "tGuiaEntrada", "tDataEntrada", "tPeriodoExtenso", "tResolucaoRefis", "tResolucaoDir",
+    "tDirPresidente", "tDirPresidenteQualificacao", "tDirPresidenteRg", "tDirPresidenteCpf",
+    "tDirComercial", "tDirComercialQualificacao", "tDirComercialRg", "tDirComercialCpf"
+  ];
+  textIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+
+  const selPres = document.getElementById("tDirPresidenteCondicao");
+  if (selPres) selPres.value = "";
+  const selCom = document.getElementById("tDirComercialCondicao");
+  if (selCom) selCom.value = "";
+
+  const dtInput = document.getElementById("tDataAssinatura");
+  if (dtInput) dtInput.value = "";
+
+  matriculasCarregadas = [];
+  const fileInput = document.getElementById("excelMatriculasInput");
+  if (fileInput) fileInput.value = "";
+
+  const badge = document.getElementById("matriculasBadge");
+  if (badge) badge.textContent = "0 matrículas carregadas";
+  const summary = document.getElementById("matriculasSummary");
+  if (summary) summary.innerHTML = "";
+  const table = document.getElementById("matriculasPreviewTable");
+  if (table) table.style.display = "none";
+  const tbody = document.getElementById("matriculasTableBody");
+  if (tbody) tbody.innerHTML = "";
+  const termoFb = document.getElementById("termoFeedback");
+  if (termoFb) termoFb.innerHTML = "";
+
+  const banner = document.getElementById("termoSimBanner");
+  if (banner) {
+    banner.innerHTML = `Selecione uma simulação aprovada na aba <strong>2. Simulações Registradas</strong> ou preencha abaixo. Os campos repetidos ao longo do Termo, da Autorização de Débito e do Formulário BB serão preenchidos automaticamente de uma só vez.`;
+  }
+}
+
+function limparFormularioAdmin() {
+  const form = document.getElementById("formAdminCreateUser");
+  if (form) form.reset();
+
+  const uName = document.getElementById("newUserName");
+  if (uName) uName.value = "";
+  const uEmail = document.getElementById("newUserEmail");
+  if (uEmail) uEmail.value = "";
+  const uPwd = document.getElementById("newUserTempPwd");
+  if (uPwd) uPwd.value = "";
+  const uRole = document.getElementById("newUserRole");
+  if (uRole) uRole.value = "OPERADOR";
+  const uForce = document.getElementById("newUserForceChange");
+  if (uForce) uForce.checked = true;
+
+  const fb = document.getElementById("adminCreateFeedback");
+  if (fb) fb.innerHTML = "";
+}
+
+function limparTodosFormularios() {
+  simulacaoSelecionada = null;
+  iniciarNovaSimulacao();
+  limparFormularioTermo();
+  limparFormularioAdmin();
+  atualizarDataHoje();
+}
 
 // ==============================================================================
 // AUTENTICAÇÃO, PRIMEIRO ACESSO, PERFIS E RECUPERAÇÃO DE SENHA
@@ -83,7 +182,6 @@ async function handleLogin(event) {
 async function carregarPerfilEEntrar() {
   const alertBox = document.getElementById("loginAlert");
 
-  // Busca perfil via RPC segura (get_meu_perfil)
   const { data: perfis, error } = await supabaseClient.rpc("get_meu_perfil");
   const perfil = perfis && perfis.length ? perfis[0] : null;
 
@@ -101,7 +199,6 @@ async function carregarPerfilEEntrar() {
 
   currentPerfil = perfil;
 
-  // Verifica se é primeiro acesso com senha genérica
   if (perfil.trocar_senha_primeiro_acesso) {
     exibirTelaTrocaObrigatoriaSenha(
       "Primeiro Acesso • Defina sua Senha Pessoal",
@@ -144,7 +241,6 @@ async function handleUpdatePassword(event) {
     return;
   }
 
-  // Marca no perfil que a senha inicial já foi alterada
   if (currentUser) {
     await supabaseClient
       .from("perfis_usuarios")
@@ -209,6 +305,10 @@ function enterOfflineDemo() {
 }
 
 function ativarInterfaceAutenticada(label, role, demo) {
+  // Garante que todos os formulários comecem limpos ao entrar
+  limparTodosFormularios();
+  switchTab("tabSimulador");
+
   document.getElementById("loginSection").style.display = "none";
   document.getElementById("forcePasswordSection").style.display = "none";
   document.getElementById("appMain").style.display = "block";
@@ -222,7 +322,6 @@ function ativarInterfaceAutenticada(label, role, demo) {
   const badge = document.getElementById("connectionBadge");
   badge.textContent = demo ? "Armazenamento Local" : "Conectado • RLS Ativo";
 
-  // Controle de exibição por Perfil (RBAC)
   const isAdmin = role === "ADMIN";
   const isConsulta = role === "CONSULTA";
 
@@ -242,6 +341,16 @@ async function logoutUser() {
   currentUser = null;
   currentPerfil = null;
   isOfflineDemo = false;
+  simulacoesCache = [];
+  termosCache = [];
+
+  // Limpa todos os formulários e o login ao sair
+  limparTodosFormularios();
+  const loginEmail = document.getElementById("loginEmail");
+  if (loginEmail) loginEmail.value = "";
+  const loginPwd = document.getElementById("loginPassword");
+  if (loginPwd) loginPwd.value = "";
+
   document.getElementById("appMain").style.display = "none";
   document.getElementById("forcePasswordSection").style.display = "none";
   document.getElementById("loginSection").style.display = "flex";
@@ -261,7 +370,10 @@ function switchTab(tabId) {
   if (tabId === "tabHistorico") carregarSimulacoes();
   if (tabId === "tabTermo") atualizarResumoTermo();
   if (tabId === "tabHistoricoTermos") carregarHistoricoTermos();
-  if (tabId === "tabAdmin") carregarUsuariosAdmin();
+  if (tabId === "tabAdmin") {
+    limparFormularioAdmin();
+    carregarUsuariosAdmin();
+  }
 }
 
 // ==============================================================================
@@ -287,6 +399,7 @@ async function handleAdminCreateUser(event) {
       ativo: true
     });
     localStorage.setItem("cagepa_scop_demo_users", JSON.stringify(users));
+    limparFormularioAdmin();
     fb.innerHTML = `<div class="alert alert-success">Usuário <strong>${escapeHTML(nome_completo)}</strong> cadastrado no modo local!</div>`;
     carregarUsuariosAdmin();
     return;
@@ -294,9 +407,18 @@ async function handleAdminCreateUser(event) {
 
   fb.innerHTML = `<div class="alert alert-info">Criando usuário com segurança no Supabase Auth...</div>`;
 
-  const { data, error } = await supabaseClient.functions.invoke("criar-usuario-scop", {
+  // Garante o envio explícito do JWT da sessão atual para a Edge Function
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  const invokeOptions = {
     body: { email, nome_completo, perfil, senha_temporaria, forcar_troca }
-  });
+  };
+  if (session && session.access_token) {
+    invokeOptions.headers = {
+      Authorization: `Bearer ${session.access_token}`
+    };
+  }
+
+  const { data, error } = await supabaseClient.functions.invoke("criar-usuario-scop", invokeOptions);
 
   if (error || (data && (data.error || data.ok === false))) {
     let msg = (data && data.error) || (error && error.message) || "Erro desconhecido";
@@ -310,8 +432,7 @@ async function handleAdminCreateUser(event) {
     return;
   }
 
-  document.getElementById("newUserName").value = "";
-  document.getElementById("newUserEmail").value = "";
+  limparFormularioAdmin();
   fb.innerHTML = `<div class="alert alert-success">Usuário <strong>${escapeHTML(nome_completo)}</strong> (${escapeHTML(email)}) criado com sucesso! Senha inicial: <code>${escapeHTML(senha_temporaria)}</code>.</div>`;
   carregarUsuariosAdmin();
 }
@@ -450,9 +571,9 @@ function calcularValores() {
   const saldoFinalReceber = round2(entrada + valorParcela * parcelas);
 
   return {
-    prefeitura_cod: document.getElementById("simCodPref").value.trim() || "S/N",
+    prefeitura_cod: document.getElementById("simCodPref").value.trim() || "—",
     prefeitura_nome: (document.getElementById("simNomePref").value.trim() || "MUNICÍPIO NÃO INFORMADO").toUpperCase(),
-    periodo_debito: document.getElementById("simPeriodo").value.trim() || "-",
+    periodo_debito: document.getElementById("simPeriodo").value.trim() || "—",
     valor_historico: historico,
     valor_acrescimos: acrescimos,
     valor_total: total,
@@ -491,10 +612,8 @@ function recalcularSimulacao() {
 
 function atualizarDataHoje() {
   const opcoes = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
-  document.getElementById("prevDataHoje").textContent = new Date().toLocaleDateString("pt-BR", opcoes);
-  const hojeISO = new Date().toISOString().split("T")[0];
-  const dtInput = document.getElementById("tDataAssinatura");
-  if (dtInput && !dtInput.value) dtInput.value = hojeISO;
+  const elHoje = document.getElementById("prevDataHoje");
+  if (elHoje) elHoje.textContent = new Date().toLocaleDateString("pt-BR", opcoes);
 }
 
 function imprimirSimulacaoPDF() {
@@ -520,6 +639,8 @@ async function salvarSimulacao() {
 
   const payload = {
     ...c,
+    prefeitura_cod: c.prefeitura_cod === "—" ? "S/N" : c.prefeitura_cod,
+    periodo_debito: c.periodo_debito === "—" ? "-" : c.periodo_debito,
     status: "EM_NEGOCIACAO",
     created_by_nome: nomeAutor,
     created_by_email: emailAutor
@@ -788,15 +909,15 @@ async function gerarTermoDocx() {
 
     const dirPresNome = document.getElementById("tDirPresidente").value.trim().toUpperCase();
     const dirPresCondicao = (document.getElementById("tDirPresidenteCondicao")?.value || "").trim();
-    const dirPresQual = (document.getElementById("tDirPresidenteQualificacao")?.value || "brasileiro, casado e engenheiro civil").trim();
+    const dirPresQual = (document.getElementById("tDirPresidenteQualificacao")?.value || "").trim();
     const dirPresRg = (document.getElementById("tDirPresidenteRg")?.value || "").trim();
     const dirPresCpf = (document.getElementById("tDirPresidenteCpf")?.value || "").trim();
 
     const dirComNome = document.getElementById("tDirComercial").value.trim().toUpperCase();
     const dirComCondicao = (document.getElementById("tDirComercialCondicao")?.value || "").trim();
-    const dirComQual = (document.getElementById("tDirComercialQualificacao")?.value || "brasileiro, casado, advogado").trim();
-    const dirComRg = document.getElementById("tDirComercialRg").value.trim();
-    const dirComCpf = document.getElementById("tDirComercialCpf").value.trim();
+    const dirComQual = (document.getElementById("tDirComercialQualificacao")?.value || "").trim();
+    const dirComRg = (document.getElementById("tDirComercialRg")?.value || "").trim();
+    const dirComCpf = (document.getElementById("tDirComercialCpf")?.value || "").trim();
 
     const templateData = {
       prefeitura_nome: prefNome,
@@ -843,21 +964,18 @@ async function gerarTermoDocx() {
       bb_cidade_agencia: document.getElementById("tBbCidade").value.trim().toUpperCase(),
       identificador_bb: document.getElementById("tIdentificadorBb").value.trim(),
 
-      // Diretor Presidente (Individualizado)
       diretor_presidente: dirPresNome,
       diretor_presidente_condicao: dirPresCondicao,
       diretor_presidente_qualificacao: dirPresQual,
       diretor_presidente_rg: dirPresRg,
       diretor_presidente_cpf: dirPresCpf,
 
-      // Diretor Comercial (Individualizado)
       diretor_comercial: dirComNome,
       diretor_comercial_condicao: dirComCondicao,
       diretor_comercial_qualificacao: dirComQual,
       diretor_comercial_rg: dirComRg,
       diretor_comercial_cpf: dirComCpf,
 
-      // Retrocompatibilidade caso a tag antiga ainda exista no template
       obs_substituicao: dirComCondicao || dirPresCondicao,
 
       data_assinatura_extenso: dataExtenso,
@@ -935,7 +1053,6 @@ async function gerarTermoDocx() {
         await supabaseClient.from("simulacoes").update({ status: "TERMO_GERADO" }).eq("id", simulacaoSelecionada.id);
       }
 
-      // Faz upload do .DOCX gerado para o Storage
       const storagePath = `${prefCod}/${Date.now()}_${nomeArquivo}`;
       const { error: upErr } = await supabaseClient.storage
         .from("termos-docx")
@@ -946,8 +1063,6 @@ async function gerarTermoDocx() {
 
       if (!upErr) {
         registroTermo.arquivo_path = storagePath;
-      } else {
-        console.warn("Aviso no upload do Storage:", upErr.message);
       }
 
       const { error: dbErr } = await supabaseClient.from("termos_gerados").insert([registroTermo]);
