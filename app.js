@@ -235,17 +235,23 @@ async function handleUpdatePassword(event) {
     return;
   }
 
-  const { error } = await supabaseClient.auth.updateUser({ password: p1 });
+  const { data: userData, error } = await supabaseClient.auth.updateUser({ password: p1 });
   if (error) {
     showAlert(alertBox, "Erro ao atualizar senha: " + error.message, "danger");
     return;
   }
 
-  if (currentUser) {
-    await supabaseClient
+  const userObj = (userData && userData.user) || currentUser;
+  if (userObj) {
+    const { error: updErr } = await supabaseClient
       .from("perfis_usuarios")
       .update({ trocar_senha_primeiro_acesso: false, updated_at: new Date().toISOString() })
-      .eq("id", currentUser.id);
+      .eq("id", userObj.id);
+
+    if (updErr) {
+      showAlert(alertBox, "Senha alterada, mas falhou ao atualizar status do perfil: " + updErr.message, "danger");
+      return;
+    }
   }
 
   document.getElementById("newPersonalPassword").value = "";
