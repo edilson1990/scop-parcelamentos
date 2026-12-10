@@ -16,6 +16,7 @@ let simulacoesCache = [];
 let termosCache = [];
 let simulacaoSelecionada = null;
 let matriculasCarregadas = [];
+let workbookAtual = null;
 
 document.addEventListener("DOMContentLoaded", () => {
   if (typeof CAGEPA_LOGO_B64 !== "undefined" && CAGEPA_LOGO_B64) {
@@ -81,12 +82,24 @@ function limparFormularioTermo() {
     "tBbAgencia", "tBbConta", "tBbCidade", "tIdentificadorBb", "tDiaDebito", "tMesInicio",
     "tGuiaEntrada", "tDataEntrada", "tPeriodoExtenso", "tResolucaoRefis", "tResolucaoDir",
     "tDirPresidente", "tDirPresidenteQualificacao", "tDirPresidenteRg", "tDirPresidenteCpf",
-    "tDirComercial", "tDirComercialQualificacao", "tDirComercialRg", "tDirComercialCpf"
+    "tDirComercial", "tDirComercialQualificacao", "tDirComercialRg", "tDirComercialCpf",
+    "tNumProcesso", "tVaraJudicial", "tValorHonorarios"
   ];
   textIds.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
+
+  const formaHon = document.getElementById("tFormaHonorarios");
+  if (formaHon) {
+    formaHon.value = "transferência bancária designada para a assessoria jurídica da CAGEPA";
+  }
+
+  const chkAcao = document.getElementById("tTemAcaoJudicial");
+  if (chkAcao) chkAcao.checked = false;
+  const chkHon = document.getElementById("tTemHonorarios");
+  if (chkHon) chkHon.checked = false;
+  toggleCamposJudiciais();
 
   const selPres = document.getElementById("tDirPresidenteCondicao");
   if (selPres) selPres.value = "";
@@ -97,8 +110,15 @@ function limparFormularioTermo() {
   if (dtInput) dtInput.value = "";
 
   matriculasCarregadas = [];
+  workbookAtual = null;
+
   const fileInput = document.getElementById("excelMatriculasInput");
   if (fileInput) fileInput.value = "";
+
+  const sheetBox = document.getElementById("sheetSelectorBox");
+  if (sheetBox) sheetBox.style.display = "none";
+  const sheetSel = document.getElementById("excelSheetSelect");
+  if (sheetSel) sheetSel.innerHTML = "";
 
   const badge = document.getElementById("matriculasBadge");
   if (badge) badge.textContent = "0 matrículas carregadas";
@@ -311,7 +331,6 @@ function enterOfflineDemo() {
 }
 
 function ativarInterfaceAutenticada(label, role, demo) {
-  // Garante que todos os formulários comecem limpos ao entrar
   limparTodosFormularios();
   switchTab("tabSimulador");
 
@@ -350,7 +369,6 @@ async function logoutUser() {
   simulacoesCache = [];
   termosCache = [];
 
-  // Limpa todos os formulários e o login ao sair
   limparTodosFormularios();
   const loginEmail = document.getElementById("loginEmail");
   if (loginEmail) loginEmail.value = "";
@@ -413,7 +431,6 @@ async function handleAdminCreateUser(event) {
 
   fb.innerHTML = `<div class="alert alert-info">Criando usuário com segurança no Supabase Auth...</div>`;
 
-  // Garante o envio explícito do JWT da sessão atual para a Edge Function
   const { data: { session } } = await supabaseClient.auth.getSession();
   const invokeOptions = {
     body: { email, nome_completo, perfil, senha_temporaria, forcar_troca }
@@ -785,8 +802,17 @@ function atualizarIdentificadorBB() {
 }
 
 // ==============================================================================
-// MÓDULO 3: UPLOAD EXCEL DE MATRÍCULAS E GERAÇÃO DO TERMO (.DOCX)
+// MÓDULO 3: CLÁUSULAS CONDICIONAIS, UPLOAD EXCEL E GERAÇÃO DO TERMO (.DOCX)
 // ==============================================================================
+function toggleCamposJudiciais() {
+  const temAcao = document.getElementById("tTemAcaoJudicial")?.checked;
+  const temHon = document.getElementById("tTemHonorarios")?.checked;
+  const boxAcao = document.getElementById("boxAcaoJudicial");
+  const boxHon = document.getElementById("boxHonorarios");
+  if (boxAcao) boxAcao.style.display = temAcao ? "grid" : "none";
+  if (boxHon) boxHon.style.display = temHon ? "grid" : "none";
+}
+
 function handleExcelMatriculas(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -794,55 +820,145 @@ function handleExcelMatriculas(event) {
   const reader = new FileReader();
   reader.onload = function(e) {
     const data = new Uint8Array(e.target.result);
-    const workbook = XLSX.read(data, { type: "array" });
-    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+    workbookAtual = XLSX.read(data, { type: "array" });
 
-    matriculasCarregadas = [];
-    rows.forEach(row => {
-      const keys = Object.keys(row);
-      const kMat = keys.find(k => normalizarTexto(k).includes("matricula"));
-      const kNome = keys.find(k => normalizarTexto(k).includes("nome"));
-      const kDeb = keys.find(k => normalizarTexto(k).includes("debito") || normalizarTexto(k).includes("valor"));
-
-      if (kMat && row[kMat] !== "") {
-        const valorNum = parseNumeroBR(row[kDeb]);
-        matriculasCarregadas.push({
-          matricula: String(row[kMat]).trim(),
-          nome_conta: String(row[kNome] || "").trim().toUpperCase(),
-          debito_num: valorNum,
-          debito_atualizado: formatNumeroSemSimbolo(valorNum)
-        });
-      }
+    // Filtra abas que contenham dados detalhados (ignora aba resumo se houver abas com matrículas)
+    const abasValidas = workbookAtual.SheetNames.filter(nome => {
+      const ws = workbookAtual.Sheets[nome];
+      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+      return matrix.length > 2;
     });
 
-    renderMatriculasPreview();
+    const sheetBox = document.getElementById("sheetSelectorBox");
+    const sheetSel = document.getElementById("excelSheetSelect");
+
+    if (abasValidas.length > 1 && sheetBox && sheetSel) {
+      sheetSel.innerHTML = abasValidas
+        .map(nome => `<option value="${escapeHTML(nome)}">${escapeHTML(nome)}</option>`)
+        .join("");
+      sheetBox.style.display = "flex";
+    } else if (sheetBox) {
+      sheetBox.style.display = "none";
+    }
+
+    const abaInicial = abasValidas[0] || workbookAtual.SheetNames[0];
+    processarAbaExcel(abaInicial);
   };
   reader.readAsArrayBuffer(file);
 }
 
-function renderMatriculasPreview() {
+function processarAbaExcelSelecionada() {
+  const sheetSel = document.getElementById("excelSheetSelect");
+  if (sheetSel && sheetSel.value) {
+    processarAbaExcel(sheetSel.value);
+  }
+}
+
+function processarAbaExcel(sheetName) {
+  if (!workbookAtual) return;
+  const ws = workbookAtual.Sheets[sheetName];
+  // Lê como matriz de colunas (0-based) para suportar tanto layout de 3 colunas quanto layout completo (Cols E, I, S)
+  const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+  if (!matrix.length) return;
+
+  const headers = matrix[0].map(h => normalizarTexto(h));
+  const isLayoutCompleto = matrix[0].length >= 19 || headers.includes("valor total");
+
+  let idxMat = -1;
+  let idxNome = -1;
+  let idxDeb = -1;
+
+  if (isLayoutCompleto) {
+    // Planilha completa: Coluna E (índice 4) = Matrícula, Coluna I (índice 8) = Nome do imóvel, Coluna S (índice 18) = Valor Total
+    idxMat = headers.findIndex(h => h === "matricula");
+    if (idxMat === -1) idxMat = 4;
+
+    idxNome = headers.length > 8 && headers[8].includes("nome")
+      ? 8
+      : headers.findIndex((h, i) => i > 2 && h.includes("nome"));
+    if (idxNome === -1) idxNome = 8;
+
+    idxDeb = headers.findIndex(h => h.includes("valor total") || h.includes("debito atualizado"));
+    if (idxDeb === -1) idxDeb = 18;
+  } else {
+    // Planilha tratada (3 colunas): Matrícula, Nome, Débito Atualizado
+    idxMat = headers.findIndex(h => h.includes("matricula"));
+    if (idxMat === -1) idxMat = 0;
+
+    idxNome = headers.findIndex(h => h.includes("nome"));
+    if (idxNome === -1) idxNome = 1;
+
+    idxDeb = headers.findIndex(h => h.includes("debito") || h.includes("valor"));
+    if (idxDeb === -1) idxDeb = 2;
+  }
+
+  // Consolida por matrícula (se a matrícula se repetir, mantém 1 linha e soma o débito)
+  const mapaConsolidado = new Map();
+  let linhasLidas = 0;
+
+  for (let r = 1; r < matrix.length; r++) {
+    const row = matrix[r];
+    if (!row || row.length === 0) continue;
+
+    const rawMat = String(row[idxMat] ?? "").trim();
+    if (!rawMat || normalizarTexto(rawMat) === "total" || normalizarTexto(rawMat) === "matricula") continue;
+
+    const nomeConta = String(row[idxNome] ?? "").trim().toUpperCase();
+    const valorNum = parseNumeroBR(row[idxDeb]);
+    linhasLidas++;
+
+    if (mapaConsolidado.has(rawMat)) {
+      const item = mapaConsolidado.get(rawMat);
+      item.debito_num = round2(item.debito_num + valorNum);
+      item.qtd_faturas += 1;
+      if (!item.nome_conta && nomeConta) item.nome_conta = nomeConta;
+    } else {
+      mapaConsolidado.set(rawMat, {
+        matricula: rawMat,
+        nome_conta: nomeConta,
+        debito_num: round2(valorNum),
+        qtd_faturas: 1
+      });
+    }
+  }
+
+  matriculasCarregadas = Array.from(mapaConsolidado.values()).map(item => ({
+    matricula: item.matricula,
+    nome_conta: item.nome_conta,
+    debito_num: item.debito_num,
+    debito_atualizado: formatNumeroSemSimbolo(item.debito_num),
+    qtd_faturas: item.qtd_faturas
+  }));
+
+  renderMatriculasPreview(linhasLidas);
+}
+
+function renderMatriculasPreview(linhasLidas = 0) {
   const badge = document.getElementById("matriculasBadge");
   const summary = document.getElementById("matriculasSummary");
   const table = document.getElementById("matriculasPreviewTable");
   const tbody = document.getElementById("matriculasTableBody");
 
   const soma = round2(matriculasCarregadas.reduce((acc, m) => acc + m.debito_num, 0));
-  badge.textContent = `${matriculasCarregadas.length} matrículas carregadas`;
+  badge.textContent = `${matriculasCarregadas.length} matrículas únicas consolidadas`;
 
   if (!matriculasCarregadas.length) {
     table.style.display = "none";
-    summary.innerHTML = `<div class="alert alert-danger">Nenhuma linha válida encontrada. Verifique se a planilha contém as colunas: Matrícula, Nome na Conta e Débito Atualizado.</div>`;
+    summary.innerHTML = `<div class="alert alert-danger">Nenhuma linha válida encontrada. Verifique se a planilha contém as colunas de Matrícula, Nome e Débito Atualizado / Valor Total.</div>`;
     return;
   }
 
   const sim = simulacaoSelecionada || calcularValores();
   const diff = Math.abs(soma - sim.valor_total);
+  const infoConsolidacao = linhasLidas > matriculasCarregadas.length
+    ? ` (${linhasLidas} faturas agrupadas em ${matriculasCarregadas.length} matrículas únicas)`
+    : "";
+
   const avisoDiff = diff > 0.05
     ? `<br><span style="color:#B45309;">Atenção: A soma das matrículas (${formatBRL(soma)}) difere do Valor Total da simulação (${formatBRL(sim.valor_total)}).</span>`
     : `<br><span style="color:#0F766E;">Conferência OK: Soma das matrículas compatível com o Valor Total da dívida.</span>`;
 
-  summary.innerHTML = `<div class="alert alert-success"><strong>Total das Matrículas Importadas:</strong> ${formatBRL(soma)} (${matriculasCarregadas.length} imóveis)${avisoDiff}</div>`;
+  summary.innerHTML = `<div class="alert alert-success"><strong>Total das Matrículas Importadas:</strong> ${formatBRL(soma)}${infoConsolidacao}${avisoDiff}</div>`;
 
   tbody.innerHTML = matriculasCarregadas.map((m, idx) => `
     <tr>
@@ -875,9 +991,13 @@ function capturarSnapshotFormularioTermo() {
     "tBbAgencia", "tBbConta", "tBbCidade", "tIdentificadorBb", "tDiaDebito", "tMesInicio",
     "tGuiaEntrada", "tDataEntrada", "tPeriodoExtenso", "tResolucaoRefis", "tResolucaoDir", "tDataAssinatura",
     "tDirPresidente", "tDirPresidenteCondicao", "tDirPresidenteQualificacao", "tDirPresidenteRg", "tDirPresidenteCpf",
-    "tDirComercial", "tDirComercialCondicao", "tDirComercialQualificacao", "tDirComercialRg", "tDirComercialCpf"
+    "tDirComercial", "tDirComercialCondicao", "tDirComercialQualificacao", "tDirComercialRg", "tDirComercialCpf",
+    "tNumProcesso", "tVaraJudicial", "tValorHonorarios", "tFormaHonorarios"
   ];
-  const snapshot = {};
+  const snapshot = {
+    tTemAcaoJudicial: Boolean(document.getElementById("tTemAcaoJudicial")?.checked),
+    tTemHonorarios: Boolean(document.getElementById("tTemHonorarios")?.checked)
+  };
   camposIds.forEach(id => {
     const el = document.getElementById(id);
     if (el) snapshot[id] = el.value;
@@ -896,6 +1016,24 @@ async function gerarTermoDocx() {
 
   if (!prefNome || !prefCnpj || !prefeitoNome) {
     fb.innerHTML = `<div class="alert alert-danger">Preencha ao menos Prefeitura, CNPJ e Nome do(a) Prefeito(a) antes de gerar o Termo.</div>`;
+    return;
+  }
+
+  const temAcaoJudicial = Boolean(document.getElementById("tTemAcaoJudicial")?.checked);
+  const numProcessoJudicial = (document.getElementById("tNumProcesso")?.value || "").trim();
+  const varaJudicial = (document.getElementById("tVaraJudicial")?.value || "").trim();
+
+  const temHonorarios = Boolean(document.getElementById("tTemHonorarios")?.checked);
+  const valorHonorariosNum = Math.max(0, parseFloat(document.getElementById("tValorHonorarios")?.value) || 0);
+  const formaHonorarios = (document.getElementById("tFormaHonorarios")?.value || "transferência bancária designada para a assessoria jurídica da CAGEPA").trim();
+
+  if (temAcaoJudicial && (!numProcessoJudicial || !varaJudicial)) {
+    fb.innerHTML = `<div class="alert alert-danger">Preencha o Número do Processo e a Vara de Tramitação para incluir a seção "DAS AÇÕES JUDICIAIS".</div>`;
+    return;
+  }
+
+  if (temHonorarios && valorHonorariosNum <= 0) {
+    fb.innerHTML = `<div class="alert alert-danger">Informe o Valor dos Honorários de Sucumbência maior que zero.</div>`;
     return;
   }
 
@@ -924,6 +1062,12 @@ async function gerarTermoDocx() {
     const dirComQual = (document.getElementById("tDirComercialQualificacao")?.value || "").trim();
     const dirComRg = (document.getElementById("tDirComercialRg")?.value || "").trim();
     const dirComCpf = (document.getElementById("tDirComercialCpf")?.value || "").trim();
+
+    // Numeração automática das cláusulas conforme presença da Cláusula de Ações Judiciais
+    const clausulaAcoesJudiciais = "QUINTA";
+    const clausulaPenalidades = temAcaoJudicial ? "SEXTA" : "QUINTA";
+    const clausulaVigencia = temAcaoJudicial ? "SÉTIMA" : "SEXTA";
+    const clausulaDisposicoesFinais = temAcaoJudicial ? "OITAVA" : "SÉTIMA";
 
     const templateData = {
       prefeitura_nome: prefNome,
@@ -983,6 +1127,20 @@ async function gerarTermoDocx() {
       diretor_comercial_cpf: dirComCpf,
 
       obs_substituicao: dirComCondicao || dirPresCondicao,
+
+      tem_acao_judicial: temAcaoJudicial,
+      clausula_acoes_judiciais: clausulaAcoesJudiciais,
+      numero_processo_judicial: numProcessoJudicial,
+      vara_judicial: varaJudicial,
+
+      tem_honorarios: temHonorarios,
+      valor_honorarios: formatNumeroSemSimbolo(valorHonorariosNum),
+      valor_honorarios_extenso: moedaParaExtenso(valorHonorariosNum),
+      forma_pagamento_honorarios: formaHonorarios,
+
+      clausula_penalidades: clausulaPenalidades,
+      clausula_vigencia: clausulaVigencia,
+      clausula_disposicoes_finais: clausulaDisposicoesFinais,
 
       data_assinatura_extenso: dataExtenso,
       data_assinatura_maiusculo: dataExtenso.toUpperCase(),
@@ -1191,10 +1349,14 @@ function reabrirDadosTermo(termoId) {
   if (formInputs) {
     Object.keys(formInputs).forEach(id => {
       const el = document.getElementById(id);
-      if (el && formInputs[id] !== undefined) {
+      if (!el) return;
+      if (el.type === "checkbox") {
+        el.checked = Boolean(formInputs[id]);
+      } else if (formInputs[id] !== undefined) {
         el.value = formInputs[id];
       }
     });
+    toggleCamposJudiciais();
   }
 
   if (termo.dados_completos._simulacao_vinculada) {
